@@ -7,7 +7,7 @@
 
 
 <p align="center">
-<img src="Preview/Before and after.png" width="100%">
+<img src="Preview/Before_and_after.png" width="100%">
  <br>
 <img src="Preview/Four_voyages_color.png" width="100%" alt="frame"> 
 </p>
