@@ -43,6 +43,8 @@ Read your mystery between **pharaohs' columns**. Take your philosophy inside a *
 ## ⚓ Get on board
 
 You need a device running [KOReader](https://github.com/koreader/koreader) (on a Kindle, that means a jailbroken one).
+
+
 The plugin is available on Storefront. However, if you're not using Storefront, follow these steps to install it manually:
 
 1. Download the latest .zip version from release section and unzip it.
