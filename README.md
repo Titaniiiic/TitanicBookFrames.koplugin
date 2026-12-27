@@ -33,12 +33,18 @@ Read your mystery between **pharaohs' columns**. Take your philosophy inside a *
 - 👀 **Try before you commit.** Preview frames live on your own page and swipe from one to the next.
 - 🎯 **Fit it perfectly.** Stretch any side in steps as fine as **0.1 mm**.
 - 🕹️ **Take full control.** Move it, zoom it from 50% to 150%, and set the breathing room around your text.
+- 🖼️ **See them all at once.** Browse frames in a thumbnail grid and star your favorites.
 - 📚 **Every book gets its own look.** Your choice is remembered book by book.
+- 🆕 **Dressed from page one.** Set a default frame for new books.
+- 🗂️ **Frame a whole shelf.** Apply a frame to an entire folder or series.
+- 🎲 **Keep it fresh.** Use random or rotating frames.
 - 💾 **Save your masterpieces.** Turn a perfect setup into a preset and use it on any book.
 - ↩️ **Experiment without fear.** **Cancel** puts everything back.
 - 🔄 **Turns with you.** Rotate the screen and the text margins are recalculated.
 - 🪶 **Travels light.** Only one frame is held in memory, and it is rebuilt only when its image or size changes.
 - 🎨 **Color it.** You can customize your frame as you like.
+- 🌙 **Night and day.** Frame night mode changes the frame colors, and works in day mode too.
+- 📊 **Plays nicely with your status bar.** Clearance for KOReader's footer and Bookends.
 
 ## ⚓ Get on board
 
@@ -63,13 +69,14 @@ Open a book, then go to **Top menu → Typeset (document) tab → Titanic Book F
 1. Tap **Choose a frame**.
 2. Tap a folder to open it, or **long-press** it to jump straight into previewing.
 3. Hit **◀ Previous / Next ▶**, or just swipe.
-4. Love it? **Apply**. Not yet? **Cancel**.
+4. Use the pop-up to **star** a favorite or toggle **night mode**.
+5. Love it? **Apply**. Not yet? **Cancel**.
 
 Already wearing a frame? **Browse frames in current folder** takes you right back to its neighbours.
 
 ### 2️⃣ Make it yours
 
-Tap **Adjust** while previewing, or **Move, resize and margins** in the menu.
+Tap **Adjust** while previewing, or open **Frame Customization** in the menu. It brings together adjustment, color, clearance and rotation options.
 
 | Control | Magic |
 |---|---|
@@ -80,6 +87,15 @@ Tap **Adjust** while previewing, or **Move, resize and margins** in the menu.
 | Reset | Start fresh |
 | Done | Return to the preview, then **Apply** |
 | Cancel | Leave without saving |
+
+### 📊 Status bar and Bookends
+
+Choose how to make room for them:
+
+- **Shrink the frame** so it sits around KOReader's footer and Bookends.
+- **Move the overlays inside** the frame. KOReader's footer is fitted between the frame's sides.
+
+Fine-tune with **per-side overlay margins**. Bookends redraws when the margins change.
 
 ### 3️⃣ Precision mode 🔬
 
@@ -95,6 +111,12 @@ Tap **Adjust** while previewing, or **Move, resize and margins** in the menu.
 - **Save:** Titanic Book Frames → Presets → Save current frame as preset
 - **Use:** tap the preset
 - **Delete:** long-press it
+
+### 5️⃣ Frames on autopilot 🔁
+
+- **Default frame:** new books start with it.
+- **Folder or series:** apply one frame to all of it.
+- **Random or rotating:** let the frame change for you.
 
 Want a clean page again? **Titanic Book Frames → Remove frame from this book**.
 
@@ -113,7 +135,8 @@ A new folder shows up in the menu by itself.
 
 - **EPUB / MOBI:** text margins widen automatically, and return to normal when you remove the frame.
 - **PDF / CBZ:** the frame is drawn over the page. If it covers text, crop or zoom out.
-- A frame can cover the bottom status bar. Hide the bar if it does.
+- If a frame covers the status bar or Bookends, adjust the clearance under **Frame Customization**.
+- Prefer clean pages for PDFs and comics? You can **hide frames** in them.
 - Very detailed frames take a little more work to draw than simple lines.
 
 
