@@ -1,2 +1,134 @@
-# TitanicBookFrames.koplugin
-Decorative page frames for your e-reader. Titanic Book Frames draws an Egyptian, Greek, line or patterned border around the page you're reading, and lets you fit it to your screen down to a tenth of a millimetre.
+<div align="Left">
+
+# 🚢 Titanic Book Frames 📚
+
+### First-class frames for every page. All aboard, KOReader readers!
+
+
+
+<p align="center">
+<img src="Preview/Before and after.png" width="100%">
+ <br>
+<img src="Preview/Four_voyages_color.png" width="100%" alt="frame"> 
+</p>
+
+**Your e-reader shows words. Now let it show off.**
+
+
+---
+
+Read your mystery between **pharaohs' columns**. Take your philosophy inside a **Greek temple**. Give your poetry a **garden of flowers**. One plugin turns a plain page into a page worth staring at.
+
+## 🌍 Choose your voyage
+
+| Destination | Frames | What's waiting |
+|---|:---:|---|
+| 🏺 **Egyptian** | 29 | Columns, pylons, scarabs, lotus and desert nights |
+| 🏛️ **Greek** | 13 | Temples, meanders, waves and laurels |
+| ✒️ **Lines** | 25 | Clean rules, art deco and elegant corners, like a classic first edition |
+| 🧵 **Patterns** | 11 | Rope, ivy, knotwork, flower power, scrollwork, bold triangles and more |
+
+## ⚡ Why you'll love it
+
+- 👀 **Try before you commit.** Preview frames live on your own page and swipe from one to the next.
+- 🎯 **Fit it perfectly.** Stretch any side in steps as fine as **0.1 mm**.
+- 🕹️ **Take full control.** Move it, zoom it from 50% to 150%, and set the breathing room around your text.
+- 📚 **Every book gets its own look.** Your choice is remembered book by book.
+- 💾 **Save your masterpieces.** Turn a perfect setup into a preset and use it on any book.
+- ↩️ **Experiment without fear.** **Cancel** puts everything back.
+- 🔄 **Turns with you.** Rotate the screen and the text margins are recalculated.
+- 🪶 **Travels light.** Only one frame is held in memory, and it is rebuilt only when its image or size changes.
+- 🎨 **Color it.** You can customize your frame as you like.
+
+## ⚓ Get on board
+
+You need a device running [KOReader](https://github.com/koreader/koreader) (on a Kindle, that means a jailbroken one).
+
+1. Download the latest .zip version from release section and unzip it.
+2. Connect your device by USB.
+3. Copy the `titanicbookframes.koplugin` folder into `koreader/plugins/`.
+4. Restart KOReader. **You're aboard!** 🎉
+
+> **Upgrading?** Delete the old plugin folder first (`bookframes.koplugin` or `titanicbookframes.koplugin`), after backing up any frames you added. Your saved frames and presets stay.
+
+## 🧭 Set sail
+
+Open a book, then go to **Top menu → Typeset (document) tab → Titanic Book Frames**.
+
+### 1️⃣ Pick your frame
+
+1. Tap **Choose a frame**.
+2. Tap a folder to open it, or **long-press** it to jump straight into previewing.
+3. Hit **◀ Previous / Next ▶**, or just swipe.
+4. Love it? **Apply**. Not yet? **Cancel**.
+
+Already wearing a frame? **Browse frames in current folder** takes you right back to its neighbours.
+
+### 2️⃣ Make it yours
+
+Tap **Adjust** while previewing, or **Move, resize and margins** in the menu.
+
+| Control | Magic |
+|---|---|
+| ← ↑ ↓ → or swipe | Glide the frame into place |
+| Zoom − / + | Shrink or grow it |
+| Text margin − / + | Give your words more or less room |
+| Stretch sides (mm)… | Enter precision mode |
+| Reset | Start fresh |
+| Done | Return to the preview, then **Apply** |
+| Cancel | Leave without saving |
+
+### 3️⃣ Precision mode 🔬
+
+1. Open **Stretch sides (mm)**.
+2. Pick your step: **0.1**, **0.5**, **1** or **5 mm**.
+3. Tap **+** to push a side outwards, **−** to pull it in. Move one side or all four at once.
+4. **Back → Done → Apply**. Flawless.
+
+**Reset sides** undoes only the stretching. The panel can sit at the **top or bottom**, so it never hides what you're tuning.
+
+### 4️⃣ Keep your favourites ⭐
+
+- **Save:** Titanic Book Frames → Presets → Save current frame as preset
+- **Use:** tap the preset
+- **Delete:** long-press it
+
+Want a clean page again? **Titanic Book Frames → Remove frame from this book**.
+
+
+## 🎨 Bring your own art
+
+Got a design of your own? Put it aboard:
+
+- **Size:** 1264 × 1680 pixels
+- **Format:** PNG with a white or transparent centre (SVG works too)
+- **Where:** `titanicbookframes.koplugin/frames/<any folder name>/`
+
+A new folder shows up in the menu by itself.
+
+## 🛟 Good to know
+
+- **EPUB / MOBI:** text margins widen automatically, and return to normal when you remove the frame.
+- **PDF / CBZ:** the frame is drawn over the page. If it covers text, crop or zoom out.
+- A frame can cover the bottom status bar. Hide the bar if it does.
+- Very detailed frames take a little more work to draw than simple lines.
+
+
+## 💌 Contact
+ 
+Questions, ideas, bugs or a frame you'd love to see?
+ 
+- **Telegram:** [t.me/Titaniiiic](https://t.me/Titaniiiic)
+- **Email:** [mourad.wail2@gmail.com](mailto:mourad.wail2@gmail.com)
+
+## ☕ Support the voyage
+ 
+Enjoying your frames? [**Support me on Ko-fi**](https://ko-fi.com/titaniiiic) and help keep the ship sailing. 💛
+ 
+---
+
+<div align="center">
+
+### 📖 Every great story deserves a grand frame. 🚢
+
+</div> 
