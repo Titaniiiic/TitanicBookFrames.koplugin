@@ -43,6 +43,7 @@ Read your mystery between **pharaohs' columns**. Take your philosophy inside a *
 ## ⚓ Get on board
 
 You need a device running [KOReader](https://github.com/koreader/koreader) (on a Kindle, that means a jailbroken one).
+The plugin is available on Storefront. However, if you're not using Storefront, follow these steps to install it manually:
 
 1. Download the latest .zip version from release section and unzip it.
 2. Connect your device by USB.
@@ -121,7 +122,7 @@ Questions, ideas, bugs or a frame you'd love to see?
 - **Telegram:** [t.me/Titaniiiic](https://t.me/Titaniiiic)
 - **Email:** [mourad.wail2@gmail.com](mailto:mourad.wail2@gmail.com)
 
-## ☕ Support the voyage
+## ☕ Support the project
  
 Enjoying your frames? [**Support me on Ko-fi**](https://ko-fi.com/titaniiiic) and help keep the ship sailing. 💛
  
