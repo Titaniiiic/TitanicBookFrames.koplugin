@@ -7,9 +7,9 @@
 
 
 <p align="center">
-<img src="Preview/Before_and_after.png" width="90%">
+<img src="Preview/Before_and_after.png" width="80%">
  <br>
-<img src="Preview/Four_voyages_color.png" width="10%" alt="frame"> 
+<img src="Preview/Four_voyages_color.png" width="80%" alt="frame"> 
 </p>
 
 **Your e-reader shows words. Now let it show off.**
