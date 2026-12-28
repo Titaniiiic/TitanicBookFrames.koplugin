@@ -180,9 +180,7 @@ Questions, ideas, bugs or a frame you'd love to see?
 - **Telegram:** [t.me/Titaniiiic](https://t.me/Titaniiiic)
 - **Email:** [mourad.wail2@gmail.com](mailto:mourad.wail2@gmail.com)
 
-## ☕ Support the project
- 
-Enjoying your frames? [**Support me on Ko-fi**](https://ko-fi.com/titaniiiic) and help keep the ship sailing. 💛
+
  
 ---
 ### ⚠️ Copyright & Usage Restrictions
@@ -191,5 +189,9 @@ You may not use, reproduce, modify, or distribute my frame designs without my ex
 <div align="center">
 
 ### 📖 Every great story deserves a grand frame. 🚢
+
+## ☕ Support the project
+ 
+Enjoying your frames? [**Support me on Ko-fi**](https://ko-fi.com/titaniiiic) and help keep the ship sailing. 💛
 
 </div> 
