@@ -1,6 +1,6 @@
 <div align="Left">
 
-# 🚢 Titanic Book Frames V2.3 📚
+# 🚢 Titanic Book Frames V2.4 📚
 
 ### First-class frames for every page. All aboard, KOReader readers!
 
