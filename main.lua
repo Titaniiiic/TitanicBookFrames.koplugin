@@ -16,6 +16,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local InputDialog = require("ui/widget/inputdialog")
 local ConfirmBox = require("ui/widget/confirmbox")
+local ButtonDialog = require("ui/widget/buttondialog")
 local Menu = require("ui/widget/menu")
 local UIManager = require("ui/uimanager")
 local lfs = require("libs/libkoreader-lfs")
@@ -700,6 +701,23 @@ function BookFrames:toggleRotationFolder(name)
     self:restartRotation()
 end
 
+-- the frames chosen inside a folder (by file name); nil means all of them
+function BookFrames:rotationPicks(folder)
+    local all = setting("rotate_picks")
+    return all and all[folder]
+end
+
+-- tick a folder with all its frames (picks = nil) or only the chosen ones
+function BookFrames:useRotationFolder(folder, picks)
+    local all = copy(setting("rotate_picks"))
+    all[folder] = picks
+    store("rotate_picks", all)
+    local chosen = copy(self:rotationFolders())
+    chosen[folder] = true
+    store("rotate_folders", chosen)
+    self:restartRotation()
+end
+
 function BookFrames:rotationPool()
     local chosen = self:rotationFolders()
     local pool, seen = {}, {}
@@ -716,7 +734,10 @@ function BookFrames:rotationPool()
         if chosen[folder] then
             local dir = self.root .. "/" .. folder
             local subfolders, files = self:list(dir)
-            for i, name in ipairs(files) do add(dir .. "/" .. name) end
+            local picks = self:rotationPicks(folder)
+            for i, name in ipairs(files) do
+                if not picks or picks[name] then add(dir .. "/" .. name) end
+            end
         end
     end
     return pool
@@ -791,6 +812,115 @@ function BookFrames:restartRotation()
     UIManager:setDirty("all", "full")
 end
 
+-- the frame picker: shows each frame of a folder on the page, from a box mid-screen
+local PickPanel = Panel:extend{ folder = nil, picks = nil }
+
+function PickPanel:init()
+    self.picks = copy(self.plugin:rotationPicks(self.folder))
+    Panel.init(self)
+end
+
+function PickPanel:build()
+    local file = self.files[self.index]:match("[^/]+$")
+    local name = file:gsub("%.%w+$", ""):gsub("_", " ")
+    local count = 0
+    for _, path in ipairs(self.files) do
+        if self.picks[path:match("[^/]+$")] then count = count + 1 end
+    end
+    local function b(text, fn) return { text = text, callback = fn or function() end } end
+    local function all(value)
+        return function()
+            for _, path in ipairs(self.files) do self.picks[path:match("[^/]+$")] = value end
+            self:refresh()
+        end
+    end
+    local rows = {
+        { b(string.format("%s  (%d/%d)", name, self.index, #self.files)) },
+        { b(self.picks[file] and _("☑ In rotation") or _("☐ Not in rotation"), function()
+            self.picks[file] = not self.picks[file] or nil
+            self:refresh()
+        end) },
+        { b(_("◀ Previous"), function() self:step(-1) end), b(_("Next ▶"), function() self:step(1) end) },
+        { b(_("Include all"), all(true)), b(_("Include none"), all(nil)) },
+        { b(_("Cancel"), function() self:finish(false) end),
+          b(string.format("%s (%d)", _("Done"), count), function() self:finish(true) end) },
+    }
+    self.box = FrameContainer:new{ background = Blitbuffer.COLOR_WHITE, bordersize = 3, padding = 8,
+        ButtonTable:new{ width = math.floor(self.dimen.w * 0.66), buttons = rows, show_parent = self } }
+    self[1] = self.box
+end
+
+function PickPanel:paintTo(bb, x, y)
+    local size = self.box:getSize()
+    self.box:paintTo(bb, x + math.floor((self.dimen.w - size.w) / 2),
+        y + math.floor((self.dimen.h - size.h) / 2))
+end
+
+function PickPanel:finish(keep)
+    local plugin, picks = self.plugin, nil
+    if keep then
+        picks = {}
+        for _, path in ipairs(self.files) do
+            local file = path:match("[^/]+$")
+            if self.picks[file] then picks[file] = true end
+        end
+        if not next(picks) then
+            UIManager:show(InfoMessage:new{ text = _("Include at least one frame."), timeout = 2 })
+            return
+        end
+    end
+    UIManager:close(self)
+    plugin:endPreview(false) -- back to the page as it was
+    if not keep then return end
+    plugin:useRotationFolder(self.folder, picks)
+    if (setting("rotate") or "off") == "off" then
+        UIManager:show(InfoMessage:new{
+            text = _("Saved. Now choose when to change the frame under \"Random or rotating frame\".") })
+    end
+end
+
+function BookFrames:pickRotationFrames(folder)
+    local dir = self.root .. "/" .. folder
+    local subfolders, files = self:list(dir)
+    local paths = {}
+    for i, name in ipairs(files) do paths[i] = dir .. "/" .. name end
+    self:startPreview(paths, 1, false, false, false, PickPanel:extend{ folder = folder })
+end
+
+-- asked when a folder is tapped: all of its frames, or specific ones
+function BookFrames:askRotationFolder(folder, touchmenu)
+    local subfolders, files = self:list(self.root .. "/" .. folder)
+    if #files == 0 then
+        UIManager:show(InfoMessage:new{ text = _("This folder has no frames of its own.") })
+        return
+    end
+    local dialog
+    local function choice(text, fn)
+        return { { text = text, callback = function()
+            UIManager:close(dialog)
+            fn()
+        end } }
+    end
+    local function update()
+        if touchmenu then touchmenu:updateItems() end
+    end
+    local buttons = {
+        choice(_("All frames"), function() self:useRotationFolder(folder, nil); update() end),
+        choice(_("Specific frames…"), function()
+            if touchmenu then touchmenu:closeMenu() end
+            self:pickRotationFrames(folder)
+        end),
+    }
+    if self:rotationFolders()[folder] then
+        table.insert(buttons, choice(_("Remove this folder"), function()
+            self:toggleRotationFolder(folder); update()
+        end))
+    end
+    table.insert(buttons, choice(_("Cancel"), function() end))
+    dialog = ButtonDialog:new{ title = folder:gsub("_", " "), title_align = "center", buttons = buttons }
+    UIManager:show(dialog)
+end
+
 function BookFrames:rotationItems()
     local function choose(value, text)
         return { text = text,
@@ -824,7 +954,20 @@ function BookFrames:rotationItems()
         source("favorites", _("From: Favorites")),
     }
     for i, name in ipairs((self:list(self.root))) do
-        table.insert(items, source(name, _("From: ") .. name:gsub("_", " ")))
+        local label = _("From: ") .. name:gsub("_", " ")
+        table.insert(items, { keep_menu_open = true,
+            text_func = function()
+                local picks = self:rotationFolders()[name] and self:rotationPicks(name)
+                if not picks then return label end
+                local subfolders, files = self:list(self.root .. "/" .. name)
+                local count = 0
+                for _, file in ipairs(files) do
+                    if picks[file] then count = count + 1 end
+                end
+                return string.format("%s (%d/%d)", label, count, #files)
+            end,
+            checked_func = function() return self:rotationFolders()[name] == true end,
+            callback = function(touchmenu) self:askRotationFolder(name, touchmenu) end })
     end
     return items
 end
@@ -1379,7 +1522,7 @@ function BookFrames:refit()
     self:setMargins(self.current)
 end
 
-function BookFrames:startPreview(files, index, adjusting, stretching, coloring)
+function BookFrames:startPreview(files, index, adjusting, stretching, coloring, class)
     self:closeMenus()
     local conf = self.ui.rolling and self.ui.document.configurable
     self.before = { frame = self.current, color = self.color, adjust = copy(self.adjust),
@@ -1390,7 +1533,7 @@ function BookFrames:startPreview(files, index, adjusting, stretching, coloring)
     self.current = files[index]:sub(#self.root + 2)
     self:updateClearance()
     self:refit()
-    UIManager:show(Panel:new{ plugin = self, files = files, index = index,
+    UIManager:show((class or Panel):new{ plugin = self, files = files, index = index,
         adjusting = adjusting, stretching = stretching,
         coloring = coloring, dithered = self.color ~= nil })
     UIManager:setDirty("all", "full")
@@ -1530,7 +1673,7 @@ function BookFrames:storePreset(name, preset)
 end
 
 -- plugin options shared by all books that a preset also remembers
-local PRESET_OPTIONS = { "night_keep", "night_day", "skip_fixed", "rotate", "rotate_random", "rotate_folder", "rotate_folders" }
+local PRESET_OPTIONS = { "night_keep", "night_day", "skip_fixed", "rotate", "rotate_random", "rotate_folder", "rotate_folders", "rotate_picks" }
 
 -- everything that decides how the page looks right now
 function BookFrames:snapshot()
