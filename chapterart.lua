@@ -18,7 +18,7 @@ local Screen = Device.screen
 -- chapter start and chapter end each have their own design, width, gap and alignment
 local PARTS = { "start", "end" }
 local DEFAULTS = { size = 70, gap = 3, align = "center" }
-local KEYS = { "start_pos" }
+local KEYS = { "start_pos", "night_day", "night_keep" }
 for _i, part in ipairs(PARTS) do
     for _j, k in ipairs({ "mode", "size", "gap", "align", "color" }) do KEYS[#KEYS+1] = part .. "_" .. k end
 end
@@ -44,6 +44,13 @@ end
 local function set(key, value)
     G_reader_settings:saveSetting("bookframes_art_" .. key, value)
     G_reader_settings:flush()
+end
+
+-- art night mode, separate from the frame's: light art on black. On by default in night mode,
+-- off by default in day mode.
+local function artNight()
+    if Screen.night_mode then return get("night_keep") ~= true end
+    return get("night_day") == true
 end
 
 -- "/body/DocFragment[3]/body/div/h2[2]/text().0" -> CSS selector for that heading
@@ -108,16 +115,21 @@ local function findPalette(data)
     end
 end
 
--- the same PNG with its palette tinted like a frame: black becomes the color, grays lighter shades
-local function recolor(data, r, g, b)
+-- the same PNG with its palette tinted like a frame: black becomes the color, grays lighter shades.
+-- dark: the background becomes black and the art the color. invert: flip the result, for night mode.
+local function recolor(data, r, g, b, dark, invert)
     local at, len = findPalette(data)
     if not at or data:byte(26) ~= 3 then return data end
     local out = {}
     for i = at, at + len - 1, 3 do
         local pr, pg, pb = data:byte(i, i + 2)
         local v = (pr * 0.299 + pg * 0.587 + pb * 0.114) / 255
-        out[#out+1] = string.char(math.floor(r + (255 - r) * v + 0.5),
-            math.floor(g + (255 - g) * v + 0.5), math.floor(b + (255 - b) * v + 0.5))
+        local function mix(c)
+            local m = dark and c * (1 - v) or c + (255 - c) * v
+            m = math.floor(m + 0.5)
+            return invert and 255 - m or m
+        end
+        out[#out+1] = string.char(mix(r), mix(g), mix(b))
     end
     local plte = table.concat(out)
     return data:sub(1, at - 1) .. plte .. be32(crc32("PLTE" .. plte)) .. data:sub(at + len + 4)
@@ -132,9 +144,31 @@ end
 
 function Art:free() self.images = {} end
 
+-- true when the file must be flipped to look right: KOReader's night mode inverts the whole screen,
+-- and unless "invert images" is chosen it also flips the book's images back beforehand
+function Art:flips()
+    if not Screen.night_mode then return false end
+    local conf = self.plugin.ui.document and self.plugin.ui.document.configurable
+    local keeps_images = conf and conf.nightmode_images ~= 0
+    return not keeps_images
+end
+
+function Art:nightState()
+    local conf = self.plugin.ui.document and self.plugin.ui.document.configurable
+    return tostring(Screen.night_mode) .. tostring(conf and conf.nightmode_images)
+end
+
+-- called on repaint: rebuild the art after night mode has been switched
+function Art:syncNight()
+    if not self.plugin.ui.rolling or not self.night_state or self.night_state == self:nightState() then return end
+    self.night_state = self:nightState()
+    UIManager:nextTick(function() self:refresh() end)
+end
+
 -- data URI and height/width ratio of a PNG, in a "#RRGGBB" color or its own
 function Art:image(path, color)
-    local key = path .. (color or "")
+    local dark, invert = artNight(), self:flips()
+    local key = path .. (color or "") .. tostring(dark) .. tostring(invert)
     local img = self.images[key]
     if img == nil then
         img = false
@@ -150,7 +184,12 @@ function Art:image(path, color)
                 local r, g, b
                 if color then r, g, b = self.plugin.palette.toRgb(color) end
                 local can_color = data:byte(26) == 3 -- palette PNG
-                if r then data = recolor(data, r, g, b) end
+                if r then
+                    data = recolor(data, r, g, b, dark, invert)
+                elseif dark or invert then
+                    -- white on black, or the plain design flipped
+                    data = recolor(data, dark and 255 or 0, dark and 255 or 0, dark and 255 or 0, dark, invert)
+                end
                 img = { ratio = int(21) / int(17), can_color = can_color,
                     uri = "data:image/png;base64," .. base64(data) }
             end
@@ -181,7 +220,8 @@ end
 
 -- every chapter art setting as it is on this book, for presets
 function Art:snapshot()
-    local s = { start_pos = self:position() }
+    local s = { start_pos = self:position(), night_day = get("night_day") == true,
+        night_keep = get("night_keep") == true }
     for _i, part in ipairs(PARTS) do
         s[part] = { mode = self:mode(part), size = partGet(part, "size"), gap = partGet(part, "gap"),
             align = partGet(part, "align"), color = partGet(part, "color") }
@@ -192,6 +232,9 @@ end
 -- put a snapshot back; the caller calls refresh() afterwards
 function Art:restore(s)
     set("start_pos", s.start_pos)
+    -- presets saved by older versions have no art night mode
+    if s.night_day ~= nil then set("night_day", s.night_day) end
+    if s.night_keep ~= nil then set("night_keep", s.night_keep) end
     set("color", nil) -- older shared color would override "original"
     for _i, part in ipairs(PARTS) do
         local p = s[part]
@@ -208,6 +251,7 @@ function Art:files(part)
 end
 
 function Art:buildCss()
+    self.night_state = self:nightState()
     local chapters = self.plugin.ui.doc_settings:readSetting("bookframe_art_chapters")
     if not chapters then return "" end
     local css = {}
@@ -469,6 +513,9 @@ function Panel:build()
         table.insert(rows, options(art:position(), { { "above", _("Above title") }, { "below", _("Under title") } },
             function(v) change("start_pos", v) end))
     end
+    table.insert(rows, { b(artNight() and "☾ " .. _("Art night mode: on") or "☾ " .. _("Art night mode: off"), function()
+        if Screen.night_mode then change("night_keep", artNight()) else change("night_day", not artNight()) end
+    end) })
     table.insert(rows, { b(_("Cancel"), function() self:finish(false) end),
         b(self.at_top and _("Panel down") or _("Panel up"), function() self.at_top = not self.at_top; self:refresh() end),
         b(_("Done"), function() self:finish(true) end) })

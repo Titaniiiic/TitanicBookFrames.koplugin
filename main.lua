@@ -273,7 +273,7 @@ function Panel:extraRow()
     local plugin, path = self.plugin, self.files[self.index]
     local row = { { text = plugin:isFavorite(path) and _("★ Favorite") or _("☆ Add to favorites"),
         callback = function() plugin:toggleFavorite(path); self:refresh() end } }
-    row[2] = { text = frameNight() and _("Frame night mode: on") or _("Frame night mode: off"),
+    row[2] = { text = frameNight() and "☾ " .. _("Frame night mode: on") or "☾ " .. _("Frame night mode: off"),
         callback = function()
             toggleFrameNight()
             self:refresh()
@@ -1564,6 +1564,7 @@ end
 
 -- called by ReaderView on every page repaint
 function BookFrames:paintTo(bb, x, y)
+    if self.chapter_art and self.chapter_art.syncNight then self.chapter_art:syncNight() end
     if not self.current or self:hidden() then return end
     self:scheduleClearanceCheck()
     local _, _, fw, fh = frameBox(self.adjust)
@@ -2043,7 +2044,7 @@ function BookFrames:menuItems()
                 { text = _("Frame color (color e-ink)"),
                   enabled_func = function() return self.current ~= nil end,
                   callback = function() self:previewCurrent(false, false, true) end },
-                { text = _("Frame night mode"), checked_func = frameNight, callback = toggleFrameNight },
+                { text = "☾ " .. _("Frame night mode"), checked_func = frameNight, callback = toggleFrameNight },
                 { text = _("Frame Refresh"), sub_item_table_func = function() return self:refreshItems() end },
                 { text = _("Status bar clearance"), sub_item_table_func = function() return self:clearanceItems() end },
                 { text = _("Random or rotating frame"), sub_item_table_func = function() return self:rotationItems() end },
