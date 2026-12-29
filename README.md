@@ -66,7 +66,7 @@ The plugin is available on Storefront. However, if you're not using Storefront, 
 3. Copy the `TitanicBookFrames.koplugin` folder into `koreader/plugins/`.
 4. Restart KOReader. **You're aboard!** 🎉
 
-> **Upgrading?** Delete the old plugin folder first (`bookframes.koplugin` or `titanicbookframes.koplugin`), after backing up any frames you added. Your saved frames and presets stay.
+> **Upgrading?** Delete the old plugin folder first (`TitanicBookFrames.koplugin`) after backing up any frames you added. Your saved frames and presets stay.
 
 ## 🧭 Set sail
 
