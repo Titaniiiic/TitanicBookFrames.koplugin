@@ -12,6 +12,7 @@
 <img src="Preview/2.png" width="100%" alt="frame"> 
  <br>
  <img src="Preview/4.png" width="100%" alt="frame"> 
+ <br>
 </p>
 
 **Your e-reader shows words. Now let it show off.**
