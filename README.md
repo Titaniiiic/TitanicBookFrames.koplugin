@@ -9,19 +9,19 @@
 <div style="page-break-before: always;"></div>
 
 <p align="center">
-<img src="Preview/T1.png" width="100%">
+<img src="Preview/1.png" width="100%">
 </p>
 
 <div style="page-break-before: always;"></div>
 
 <p align="center">
-<img src="Preview/T2.png" width="100%">
+<img src="Preview/2.png" width="100%">
 </p>
 
 <div style="page-break-before: always;"></div>
 
 <p align="center">
-<img src="Preview/T3.png" width="100%">
+<img src="Preview/3.png" width="100%">
 </p>
 
 <div style="page-break-before: always;"></div>
