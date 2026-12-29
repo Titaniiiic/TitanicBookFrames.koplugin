@@ -6,14 +6,25 @@
 
 
 
+<div style="page-break-before: always;"></div>
+
 <p align="center">
 <img src="Preview/1.png" width="100%">
- <br>
-<img src="Preview/2.png" width="100%" alt="frame"> 
- <br>
- <img src="Preview/4.png" width="100%" alt="frame"> 
- <br>
 </p>
+
+<div style="page-break-before: always;"></div>
+
+<p align="center">
+<img src="Preview/2.png" width="100%">
+</p>
+
+<div style="page-break-before: always;"></div>
+
+<p align="center">
+<img src="Preview/4.png" width="100%">
+</p>
+
+<div style="page-break-before: always;"></div>
 
 **Your e-reader shows words. Now let it show off.**
 
@@ -165,9 +176,10 @@ A new folder shows up in the menu by itself.
 
 For **chapter art**, add transparent PNGs to `TitanicBookFrames.koplugin/chapterart/<folder name>/`. Save them as indexed (palette) PNGs if you want to recolor them.
 
+<div style="page-break-before: always;"></div>
+
 <p align="center">
 <img src="Preview/3.png" width="100%">
- <br> 
 </p>
 
 
