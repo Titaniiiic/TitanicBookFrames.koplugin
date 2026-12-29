@@ -1427,6 +1427,11 @@ function BookFrames:paintTo(bb, x, y)
     paintFrame(bb, x, y, self.frame, self.adjust, img)
 end
 
+-- draws the frame on a page that isn't open yet, for plugins that show one, such as pageturn.koplugin
+function BookFrames:paintPageTo(bb, x, y, _page)
+    self:paintTo(bb, x, y)
+end
+
 -- black strips as deep as the frame's art
 function BookFrames:paintBand(bb, x, y)
     local i = self.insets[self.current] or { 80, 80, 80, 80 }
