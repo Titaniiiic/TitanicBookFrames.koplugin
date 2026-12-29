@@ -3,5 +3,5 @@ return {
     name = "titanicbookframes",
     fullname = _("Titanic Book Frames"),
     description = _("Choose a decorative page frame for each book."),
-    version = "2.4.7",
+    version = "2.5",
 }
