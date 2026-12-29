@@ -21,7 +21,7 @@
 <div style="page-break-before: always;"></div>
 
 <p align="center">
-<img src="Preview/4.png" width="100%">
+<img src="Preview/3.png" width="100%">
 </p>
 
 <div style="page-break-before: always;"></div>
@@ -176,11 +176,6 @@ A new folder shows up in the menu by itself.
 
 For **chapter art**, add transparent PNGs to `TitanicBookFrames.koplugin/chapterart/<folder name>/`. Save them as indexed (palette) PNGs if you want to recolor them.
 
-<div style="page-break-before: always;"></div>
-
-<p align="center">
-<img src="Preview/3.png" width="100%">
-</p>
 
 
 ## 🛟 Good to know
