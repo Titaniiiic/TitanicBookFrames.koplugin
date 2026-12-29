@@ -5,20 +5,15 @@
 ### First-class frames for every page. All aboard, KOReader readers!
 
 
-
-<div style="page-break-before: always;"></div>
-
 <p align="center">
 <img src="Preview/TT1-v2.png" width="100%">
 </p>
 
-<div style="page-break-before: always;"></div>
 
 <p align="center">
 <img src="Preview/TT2-v2.png" width="100%">
 </p>
 
-<div style="page-break-before: always;"></div>
 
 <p align="center">
 <img src="Preview/TT3-v2.png" width="100%">
