@@ -254,6 +254,9 @@ function Panel:build()
             { b(_("◀ Previous"), function() self:step(-1) end), b(_("Next ▶"), function() self:step(1) end) },
             { b(string.format("%s  (%d/%d)", name, self.index, #self.files), function() end) },
             self:extraRow(),
+            -- "Browse Frames": same list as "Choose frame", on top of this dialog; closing it comes back here
+            { b(_("▦ Browse Frames"), function() plugin:browse(plugin.root) end),
+              b((enabled("fast_browse") and "☑ " or "☐ ") .. _("Fast Browse"), function() self:toggleFastBrowse() end) },
             { b(_("Adjust"), function() self.adjusting = true; self:refresh() end),
               b(_("Color"), function() self.coloring = true; self:refresh() end), where },
             { cancel, b(_("Apply"), function() self:finish(true) end) },
@@ -395,11 +398,19 @@ function Panel:refresh()
     UIManager:setDirty("all", "ui")
 end
 
+-- while on, browsing changes the frame only; the text is laid out on Apply
+function Panel:toggleFastBrowse()
+    G_reader_settings:flipNilOrFalse("bookframes_fast_browse")
+    G_reader_settings:flush()
+    if not enabled("fast_browse") then self.plugin:refit() end
+    self:refresh()
+end
+
 function Panel:step(by)
     self.index = (self.index - 1 + by) % #self.files + 1
     self.plugin.current = self.files[self.index]:sub(#self.plugin.root + 2)
     self.plugin:updateClearance()
-    self.plugin:refit()
+    if not enabled("fast_browse") then self.plugin:refit() end
     self:refresh()
 end
 
@@ -559,16 +570,7 @@ end
 
 local BookFrames = InputContainer:extend{ name = "titanicbookframes", is_doc_only = true }
 
--- KOReader's "Overlap status bar": showing or hiding the bar then doesn't re-lay out the book
-function BookFrames:setOverlap(on)
-    local footer = self.ui.view.footer
-    if not footer or not footer.settings then return end
-    footer.settings.reclaim_height, footer.reclaim_height = on, on
-end
-
 function BookFrames:init()
-    -- set before the book is first laid out, so this costs no extra layout
-    if not enabled("no_force_overlap") then self:setOverlap(true) end
     self.root = self.path .. "/frames"
     -- chapter art has its own color, picked the same way
     self.palette = { colors = COLORS, channels = CHANNELS, toRgb = hexToRgb, toHex = rgbToHex }
@@ -593,6 +595,9 @@ function BookFrames:init()
     self.chapter_art = art
     self.ui.menu:registerToMainMenu(self)
     self.ui.view:registerViewModule("titanicbookframes", self)
+    self.frame_box = frameBox
+    self.frame_lock = dofile(self.path .. "/framelock.lua")
+    self.frame_lock.attach(self)
 end
 
 -- KOReader only listens for status bar taps at the very bottom of the screen. When the bar is drawn
@@ -690,6 +695,8 @@ function BookFrames:toggleFavorite(path)
     end
     favorites[rel] = on or nil
     store("favorites", favorites)
+    -- starred from "Browse Frames": keep the open dialog's star up to date
+    if self.previewing and self.panel then self.panel:refresh() end
 end
 
 function BookFrames:favoritePaths()
@@ -829,7 +836,7 @@ function BookFrames:onPageUpdate(pageno)
     if self.turn_key and key ~= self.turn_key then
         self.current = self:pickFrame()
         -- place the status bars for the new frame before the page is painted
-        if clearanceMode() ~= "off" and self:updateClearance() then
+        if self:updateClearance() then
             UIManager:nextTick(function()
                 if self.current and self.ui.document then self:refit() end
             end)
@@ -1114,17 +1121,15 @@ end
 -- Lay KOReader's footer out between the side parts of the frame (full width again when not needed).
 -- Returns true when the footer was laid out anew.
 function BookFrames:fitFooter()
-    local footer, shift = self.ui.view.footer, self.shift
-    if not footer.resetLayout or not footer._saved_screen_width then return false end
-    if not shift and not footer._bookframes_narrow then return false end
-    local width = Screen:getWidth() - (shift and shift.left + shift.right or 0)
-    footer._bookframes_narrow = shift ~= nil
-    if footer._saved_screen_width == width then return false end
-    -- the footer takes its width from the screen, so report a narrower one while it lays out
-    local own = rawget(Screen, "getWidth")
-    Screen.getWidth = function() return width end
+    local footer = self.ui.view.footer
+    if not footer.resetLayout then return false end
+    local side = self.side
+    if not side and not footer._bookframes_width then return false end
+    local width = Screen:getWidth() - (side and side.left + side.right or 0)
+    local flush = self.shift ~= nil
+    if footer._bookframes_width == width and (footer._bookframes_flush or false) == flush then return false end
+    footer._bookframes_width, footer._bookframes_flush = width, flush
     local ok, err = pcall(footer.resetLayout, footer, true)
-    Screen.getWidth = own
     if not ok then
         require("logger").warn("titanicbookframes: footer layout failed:", err)
         return false
@@ -1133,20 +1138,119 @@ function BookFrames:fitFooter()
     return true
 end
 
--- Wrap Bookends and the footer so they can be drawn further in from the edges.
+-- KOReader pads both ends of the footer. With overlay margins in use, drop that
+-- padding so the footer starts exactly on the left and right margins.
+local function flushEnds(plugin, f, fn, ...)
+    if not (plugin.shift and plugin.side and f.settings) then return fn(f, ...) end
+    local margin, bar = rawget(f, "horizontal_margin"), f.settings.progress_margin_width
+    f.horizontal_margin, f.settings.progress_margin_width = 0, 0
+    local ok, err = pcall(fn, f, ...)
+    f.horizontal_margin, f.settings.progress_margin_width = margin, bar
+    if not ok then error(err, 0) end
+end
+
+-- the two blank spans at the ends of the footer row
+local function padEnds(plugin, f)
+    local row = f.horizontal_group
+    local span = row and row[1]
+    if not (span and span.width) then return end
+    span.width = plugin.shift and plugin.side and 0 or f.horizontal_margin
+    row:resetLayout()
+end
+
+-- KOReader rebuilds the footer on its own too, so the narrow width and the
+-- position are applied from inside the footer, whoever lays it out or draws it.
+function BookFrames:hookFooter()
+    local plugin = self
+    local footer = self.ui.view.footer
+    if footer.resetLayout and not footer._bookframes_layout then
+        local layout = footer.resetLayout
+        footer._bookframes_layout = true
+        footer.resetLayout = function(f, force, ...)
+            local side = plugin.side
+            -- KOReader leaves this group's old size cached, so the bar would be placed
+            -- using its previous width and both ends would move on any margin change
+            local function forget() if f.vertical_frame then f.vertical_frame:resetLayout() end end
+            if not side then
+                layout(f, force, ...)
+                padEnds(plugin, f)
+                return forget()
+            end
+            -- the footer takes its width from the screen, so report a narrower one
+            local width = Screen:getWidth() - side.left - side.right
+            local own = rawget(Screen, "getWidth")
+            Screen.getWidth = function() return width end
+            local ok, err = pcall(flushEnds, plugin, f, layout, true, ...)
+            Screen.getWidth = own
+            if not ok then error(err, 0) end
+            padEnds(plugin, f)
+            forget()
+            plugin:hookFooter()
+        end
+    end
+    -- the text and bar widths are worked out again on every update
+    if footer._updateFooterText and not rawget(footer, "_bookframes_text") then
+        local update = footer._updateFooterText
+        footer._bookframes_text = true
+        footer._updateFooterText = function(f, ...)
+            return flushEnds(plugin, f, update, ...)
+        end
+        -- KOReader keeps a second name for the same function once the book is open
+        if rawget(footer, "updateFooterText") == update then footer.updateFooterText = footer._updateFooterText end
+    end
+    -- Dynamic filler pads with whole spaces and centres what is left over, which
+    -- nudges the far end when one margin changes. Fill the rest with hair spaces.
+    if footer.insertDynamicFillers and not rawget(footer, "_bookframes_filler") then
+        local insert = footer.insertDynamicFillers
+        footer._bookframes_filler = true
+        footer.insertDynamicFillers = function(f, info, ...)
+            insert(f, info, ...)
+            if not plugin.side then return end
+            local fillers = {}
+            for i, text in ipairs(info) do
+                if text:match("^ +$") then table.insert(fillers, i) end
+            end
+            local hair = "\226\128\138" -- U+200A
+            local width = f:getTextWidth(hair:rep(10)) / 10
+            if #fillers == 0 or width <= 0 then return end
+            local margin = f.settings.disable_progress_bar and f.horizontal_margin
+                or Screen:scaleBySize(f.settings.progress_margin_width)
+            local left = f._saved_screen_width - 2 * margin - f:getTextWidth(table.concat(info))
+            local count = math.max(0, math.floor(left / width / #fillers))
+            for _, i in ipairs(fillers) do info[i] = info[i] .. hair:rep(count) end
+        end
+    end
+    -- Hiding the bar: KOReader refreshes only where it would normally be, not where
+    -- it was moved to, so refresh the whole screen once the change is done.
+    if footer.applyFooterMode and not rawget(footer, "_bookframes_mode") then
+        local apply = footer.applyFooterMode
+        footer._bookframes_mode = true
+        footer.applyFooterMode = function(f, ...)
+            local was = f.view.footer_visible
+            apply(f, ...)
+            if plugin.side and was ~= f.view.footer_visible then
+                UIManager:nextTick(function() UIManager:setDirty("all", "ui") end)
+            end
+        end
+    end
+    -- Shift the footer widget itself: it is what ReaderView and the footer's own
+    -- refresh paint, and it stays the same when KOReader rebuilds its contents.
+    if footer.paintTo and not rawget(footer, "_bookframes_paint") then
+        local paint = footer.paintTo
+        footer._bookframes_paint = true
+        footer.paintTo = function(f, bb, x, y)
+            local side = plugin.side
+            if not side then return paint(f, bb, x, y) end
+            return paint(f, bb, x + side.left, y - (plugin.shift and plugin.shift.bottom or 0))
+        end
+    end
+end
+
+-- Wrap Bookends so it can be drawn further in from the edges.
 -- Bookends' own settings are changed only while it paints, then put back.
 function BookFrames:hookOverlays()
     local plugin = self
-    local footer = self.ui.view.footer
-    if footer.paintTo and not footer._bookframes_hooked then
-        local paint = footer.paintTo
-        footer._bookframes_hooked = true
-        footer.paintTo = function(f, bb, x, y)
-            local shift = plugin.shift
-            if not shift then return paint(f, bb, x, y) end
-            return paint(f, bb, x + shift.left, y - shift.bottom)
-        end
-    end
+    self:hookFooter()
     local bk = self.ui.view.view_modules.bookends
     if not bk or not bk._paintToInner or bk._bookframes_hooked then return end
     local paint = bk._paintToInner
@@ -1196,9 +1300,9 @@ function BookFrames:updateClearance()
             self.bk_top, self.bk_bottom = 0, 0 -- Bookends is off or not installed
         end
         local view = self.ui.view
-        -- With "Overlap status bar" on, KOReader doesn't re-lay out the book on a toggle: keep the bar's space
-        -- reserved while it is hidden too, so that our margins don't change either.
-        local footer = (view.footer_visible or view.footer.reclaim_height) and view.footer:getHeight() or 0
+        -- keep the bar's space reserved while it is hidden too, so that showing or hiding it
+        -- doesn't change the text area and move the page
+        local footer = view.footer:getHeight()
         top, bottom = self.bk_top, math.max(footer, self.bk_bottom)
     end
     local shrink = mode == "shrink"
@@ -1228,14 +1332,27 @@ function BookFrames:updateClearance()
             bottom = math.max(0, bottom + need_bottom - text_edges.bottom) }
     end
     self.shift, self.reserve = shift, reserve
+    -- the status bar stays between the frame's side strips, unless margins below zero say otherwise
+    local side
+    if self.current and not self:hidden() then
+        local edges = self:innerEdges(self.insets[self.current])
+        -- the user's own margins win, including ones that reach over the frame
+        side = shift and { left = shift.left, right = shift.right }
+            or { left = edges.left, right = edges.right }
+    end
+    self.side = side
     local parts = { clear.top, clear.bottom }
     if inside then
         for _, v in ipairs({ shift.left, shift.right, shift.top, shift.bottom, top, bottom }) do
             table.insert(parts, v)
         end
     end
+    if side then
+        table.insert(parts, side.left)
+        table.insert(parts, side.right)
+    end
     local state = table.concat(parts, ",")
-    if shift then self:hookOverlays() end
+    if side then self:hookOverlays() end
     local footer_changed = self:fitFooter()
     if state == (self.layout_state or "0,0") then return footer_changed end
     self.layout_state = state
@@ -1252,7 +1369,7 @@ function BookFrames:scheduleClearanceCheck()
         self.check_pending = false
         if not self.current or not self.ui.document then return end
         if self:updateClearance() then
-            self:refit()
+            if not (self.previewing and enabled("fast_browse")) then self:refit() end
             UIManager:setDirty("all", "ui")
         end
     end
@@ -1296,20 +1413,28 @@ end
 
 -- extra space between the frame and the overlays (negative = closer to the edge).
 -- The text is laid out again only when the editor is closed.
-function PadPanel:setSide(value)
+-- move the chosen side by "by" pixels, or back to zero; "both" moves left and right alike
+function PadPanel:setSide(by, reset)
     local pad = copy(self.plugin:overlayPad(self.frame_rel))
-    pad[self.side] = math.max(-150, math.min(300, value))
+    for _, side in ipairs(self.side == "both" and { "left", "right" } or { self.side }) do
+        pad[side] = reset and 0 or math.max(-150, math.min(300, (pad[side] or 0) + by))
+    end
     self:save(pad)
     self:refresh()
 end
 
 function PadPanel:build()
     local plugin, side = self.plugin, self.side
-    local value = plugin:overlayPad(plugin.current)[side] or 0
+    local pad = plugin:overlayPad(plugin.current)
+    local shown = string.format("%+d px", pad[side] or 0)
+    if side == "both" then
+        local l, r = pad.left or 0, pad.right or 0
+        shown = l == r and string.format("%+d px", l) or string.format("%+d / %+d", l, r)
+    end
     local function b(text, fn) return { text = text, callback = fn or function() end } end
     local function step(by)
         return b(string.format("%+d", by), function()
-            self:setSide(value + by)
+            self:setSide(by)
         end)
     end
     local sides = {}
@@ -1319,6 +1444,10 @@ function PadPanel:build()
             self:refresh()
         end)
     end
+    local both = { b((side == "both" and "● " or "") .. _("Left and right together"), function()
+        self.side = "both"
+        self:refresh()
+    end) }
     local bk = plugin.ui.view.view_modules.bookends
     local moving = {}
     if bk and bk.enabled and bk._bookframes_hooked then table.insert(moving, "Bookends") end
@@ -1333,9 +1462,10 @@ function PadPanel:build()
             self:refresh()
         end) },
         sides,
-        { step(-10), step(-1), b(string.format("%+d px", value)), step(1), step(10) },
+        both,
+        { step(-10), step(-1), b(shown), step(1), step(10) },
         { b(_("Cancel"), function() self:finish(false) end),
-          b(_("Reset side"), function() self:setSide(0) end),
+          b(_("Reset side"), function() self:setSide(0, true) end),
           b(_("Done"), function() self:finish(true) end) },
     }
     local pads = setting("overlay_pads")
@@ -1357,12 +1487,14 @@ function PadPanel:paintTo(bb, x, y)
     local W, H = self.dimen.w, self.dimen.h
     local shift = self.plugin.shift
     if shift then
-        local d = shift[self.side]
-        local upright = self.side == "left" or self.side == "right"
-        local at = (self.side == "right" and W - d - 4) or (self.side == "bottom" and H - d - 4) or d
-        for p = 0, (upright and H or W) - 1, 40 do
-            if upright then bb:paintRect(x + at, y + p, 4, 24, Blitbuffer.COLOR_BLACK)
-            else bb:paintRect(x + p, y + at, 24, 4, Blitbuffer.COLOR_BLACK) end
+        for _, side in ipairs(self.side == "both" and { "left", "right" } or { self.side }) do
+            local d = shift[side]
+            local upright = side == "left" or side == "right"
+            local at = (side == "right" and W - d - 4) or (side == "bottom" and H - d - 4) or d
+            for p = 0, (upright and H or W) - 1, 40 do
+                if upright then bb:paintRect(x + at, y + p, 4, 24, Blitbuffer.COLOR_BLACK)
+                else bb:paintRect(x + p, y + at, 24, 4, Blitbuffer.COLOR_BLACK) end
+            end
         end
     end
     -- stay away from the side being edited
@@ -1433,7 +1565,7 @@ end
 -- called by ReaderView on every page repaint
 function BookFrames:paintTo(bb, x, y)
     if not self.current or self:hidden() then return end
-    if clearanceMode() ~= "off" then self:scheduleClearanceCheck() end
+    self:scheduleClearanceCheck()
     local _, _, fw, fh = frameBox(self.adjust)
     local key = self.current .. fw .. "x" .. fh
     if self.key ~= key then
@@ -1572,18 +1704,25 @@ end
 
 function BookFrames:startPreview(files, index, adjusting, stretching, coloring, class)
     self:closeMenus()
-    local conf = self.ui.rolling and self.ui.document.configurable
-    self.before = { frame = self.current, color = self.color, adjust = copy(self.adjust),
-        margins = conf and { h = { unpack(conf.h_page_margins) }, t = conf.t_page_margin, b = conf.b_page_margin },
-        had_old = self.ui.doc_settings:readSetting("bookframe_old_margins") ~= nil }
-    self.before.rotating = self.rotating_insets
+    if self.previewing then
+        -- picked with "Browse Frames": replace the open dialog, Cancel still returns to the first state
+        UIManager:close(self.panel)
+    else
+        local conf = self.ui.rolling and self.ui.document.configurable
+        self.before = { frame = self.current, color = self.color, adjust = copy(self.adjust),
+            margins = conf and { h = { unpack(conf.h_page_margins) }, t = conf.t_page_margin, b = conf.b_page_margin },
+            had_old = self.ui.doc_settings:readSetting("bookframe_old_margins") ~= nil }
+        self.before.rotating = self.rotating_insets
+    end
     self.previewing, self.rotating_insets = true, nil
     self.current = files[index]:sub(#self.root + 2)
     self:updateClearance()
-    self:refit()
-    UIManager:show((class or Panel):new{ plugin = self, files = files, index = index,
+    -- the Adjust, Stretch and Color dialogs need the text fitted from the start
+    if adjusting or stretching or coloring or not enabled("fast_browse") then self:refit() end
+    self.panel = (class or Panel):new{ plugin = self, files = files, index = index,
         adjusting = adjusting, stretching = stretching,
-        coloring = coloring, dithered = self.color ~= nil })
+        coloring = coloring, dithered = self.color ~= nil }
+    UIManager:show(self.panel)
     UIManager:setDirty("all", "full")
 end
 
@@ -1656,6 +1795,19 @@ function BookFrames:list(dir)
     return folders, files
 end
 
+-- thumbnails opened from the frame folders: Back returns to the list they came from
+function BookFrames:browseGrid(paths, dir)
+    local plugin = self
+    self:showGrid(paths, {
+        isFavorite = function(_, path) return plugin:isFavorite(path) end,
+        toggleFavorite = function(_, path) plugin:toggleFavorite(path) end,
+        startPreview = function(_, list, index) plugin:startPreview(list, index) end,
+        closeMenu = function(_, grid) plugin:closeMenu(grid) end,
+        back = function() plugin:closeMenus(); plugin:browse(dir) end,
+        closeAll = function() plugin:closeMenus(); UIManager:setDirty("all", "full") end,
+    })
+end
+
 function BookFrames:browse(dir)
     local folders, files = self:list(dir)
     if #folders + #files == 0 then
@@ -1674,7 +1826,7 @@ function BookFrames:browse(dir)
         return self:isFavorite(paths[index]) and "★ " .. text or text
     end
     if #files > 0 then
-        table.insert(items, { text = _("▦ Thumbnail grid"), callback = function() self:showGrid(paths) end })
+        table.insert(items, { text = _("▦ Thumbnail grid"), callback = function() self:browseGrid(paths, dir) end })
     end
     for index in ipairs(files) do
         local item = { text = label(index), callback = function() self:startPreview(paths, index) end }
@@ -1684,6 +1836,19 @@ function BookFrames:browse(dir)
             menu:updateItems()
         end
         table.insert(items, item)
+    end
+    if dir == self.root then
+        table.insert(items, #folders + 1, { text = _("★ Favorites"), callback = function()
+            local favorites = self:favoritePaths()
+            if #favorites > 0 then return self:browseGrid(favorites, self.root) end
+            self:browse(self.root) -- stay in the browser when nothing is starred
+            self:showGrid(favorites) -- says how to star a frame
+        end })
+    else
+        table.insert(items, 1, { text = _("‹ Back"), callback = function()
+            self:closeMenus()
+            self:browse(dir:match("^(.*)/[^/]+$"))
+        end })
     end
     menu = Menu:new{ title = dir == self.root and _("Frame folders") or dir:match("[^/]+$"),
         item_table = items, is_borderless = true, is_popout = false,
@@ -1840,9 +2005,31 @@ function BookFrames:addToMainMenu(menu_items)
     }
 end
 
+function BookFrames:refreshItems()
+    local items = {
+        { text = _("Keep frame still on page turns"),
+          checked_func = function() return G_reader_settings:nilOrTrue("bookframes_lock_frame") end,
+          callback = function(touchmenu)
+              G_reader_settings:flipNilOrTrue("bookframes_lock_frame")
+              UIManager:setDirty("all", "full")
+              -- show or hide the PDF option right away
+              if touchmenu then touchmenu.item_table = self:refreshItems() end
+          end },
+    }
+    if G_reader_settings:nilOrTrue("bookframes_lock_frame") then
+        table.insert(items, { text = _("Refresh frames for PDFs"),
+            checked_func = function() return G_reader_settings:nilOrTrue("bookframes_refresh_pdf") end,
+            callback = function()
+                G_reader_settings:flipNilOrTrue("bookframes_refresh_pdf")
+                UIManager:setDirty("all", "full")
+            end })
+    end
+    return items
+end
+
 function BookFrames:menuItems()
     local items = {
-            { text = _("Choose a frame"), callback = function() self:browse(self.root) end },
+            { text = _("Choose frame"), callback = function() self:browse(self.root) end },
             { text = _("Browse frames in current folder"),
               enabled_func = function() return self.current ~= nil end,
               callback = function() self:previewCurrent() end },
@@ -1857,19 +2044,8 @@ function BookFrames:menuItems()
                   enabled_func = function() return self.current ~= nil end,
                   callback = function() self:previewCurrent(false, false, true) end },
                 { text = _("Frame night mode"), checked_func = frameNight, callback = toggleFrameNight },
+                { text = _("Frame Refresh"), sub_item_table_func = function() return self:refreshItems() end },
                 { text = _("Status bar clearance"), sub_item_table_func = function() return self:clearanceItems() end },
-                { text = _("Overlap status bar (fixes some delays with other plugins)"),
-                  checked_func = function() return not enabled("no_force_overlap") end,
-                  callback = function()
-                      G_reader_settings:flipNilOrFalse("bookframes_no_force_overlap")
-                      self:setOverlap(not enabled("no_force_overlap"))
-                      self:updateClearance()
-                      if self.current then self:refit() end
-                      if self.ui.rolling then
-                          self.ui:handleEvent(Event:new("SetPageBottomMargin", self.ui.document.configurable.b_page_margin))
-                      end
-                      UIManager:setDirty("all", "full")
-                  end },
                 { text = _("Random or rotating frame"), sub_item_table_func = function() return self:rotationItems() end },
             } },
             { text = _("Chapter art"), enabled_func = function() return self.ui.rolling ~= nil end,
@@ -1877,7 +2053,6 @@ function BookFrames:menuItems()
                   if touchmenu then touchmenu:closeMenu() end
                   self.chapter_art:customize()
               end },
-            { text = _("Favorites"), callback = function() self:showGrid(self:favoritePaths()) end },
             { text = _("Default frame for new books"), sub_item_table = {
                 { text = _("Use the current frame as default"),
                   enabled_func = function() return self.current ~= nil end,
@@ -1914,6 +2089,7 @@ function BookFrames:onTocReset()
 end
 
 function BookFrames:onCloseDocument()
+    if self.frame_lock then self.frame_lock.detach(self) end
     if self.check_task then UIManager:unschedule(self.check_task) end
     self:freeFrame()
     self.chapter_art:free()
