@@ -94,6 +94,7 @@ local function beforeRepaint()
     local fx, fy, fw, fh = plugin.frame_box(plugin.adjust)
     local look = table.concat({ plugin.current, tostring(plugin.color), fx, fy, fw, fh,
         tostring(Screen.night_mode), tostring(G_reader_settings:isTrue("bookframes_night_day")),
+        tostring(plugin.ui.view.dogear_visible), -- the bookmark sits on the frame: refresh it too
         tostring(G_reader_settings:isTrue("bookframes_night_keep")) }, "|")
     local state = plugin.ui.view.state
     local page = tostring(state.page) .. ":" .. tostring(state.pos)

@@ -595,9 +595,24 @@ function BookFrames:init()
     self.chapter_art = art
     self.ui.menu:registerToMainMenu(self)
     self.ui.view:registerViewModule("titanicbookframes", self)
+    self:guardBookmark()
     self.frame_box = frameBox
     self.frame_lock = dofile(self.path .. "/framelock.lua")
     self.frame_lock.attach(self)
+end
+
+-- Book Nook Charms frees the bookmark icon before asking KOReader to set it up, but KOReader
+-- only builds a new one when the size changes. A new frame changes the margins and often keeps
+-- the size, leaving a freed icon behind. So always have it built anew.
+function BookFrames:guardBookmark()
+    local dogear = self.ui.view.dogear
+    if not dogear or not dogear.setupDogear then return end
+    local ReaderDogear = require("apps/reader/modules/readerdogear")
+    dogear.setupDogear = function(d, size)
+        d.dogear_size = nil
+        -- looked up on each call, so a charm plugin's patch applies whenever it was made
+        return ReaderDogear.setupDogear(d, size)
+    end
 end
 
 -- KOReader only listens for status bar taps at the very bottom of the screen. When the bar is drawn
@@ -1610,11 +1625,32 @@ function BookFrames:paintTo(bb, x, y)
         img = self.night
     end
     paintFrame(bb, x, y, self.frame, self.adjust, img)
+    if not self.other_page then
+        -- a faulty bookmark must not take KOReader down with it
+        local ok, err = pcall(self.paintBookmark, self, bb, x, y)
+        if not ok then require("logger").warn("titanicbookframes: bookmark redraw failed:", err) end
+    end
+end
+
+-- the frame is drawn after KOReader's bookmark corner, so draw the bookmark (and any
+-- charm a plugin puts there) once more on top of it
+function BookFrames:paintBookmark(bb, x, y)
+    local view = self.ui.view
+    if view.dogear_visible and view.dogear then view.dogear:paintTo(bb, x, y) end
+    -- charm plugins with a layer of their own
+    for name, module in pairs(view.view_modules) do
+        local n = tostring(name):lower()
+        if module ~= self and (n:find("charm") or n:find("dogear")) and module.paintTo then
+            module:paintTo(bb, x, y)
+        end
+    end
 end
 
 -- draws the frame on a page that isn't open yet, for plugins that show one, such as pageturn.koplugin
 function BookFrames:paintPageTo(bb, x, y, _page)
+    self.other_page = true -- the current page's bookmark doesn't belong on it
     self:paintTo(bb, x, y)
+    self.other_page = nil
 end
 
 -- black strips as deep as the frame's art
