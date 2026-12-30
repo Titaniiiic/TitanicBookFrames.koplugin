@@ -76,8 +76,13 @@ local function beforeRepaint()
     local plugin = UIManager._bookframes_lock
     if not plugin then return end
     if not next(UIManager._dirty) and not UIManager._refresh_stack[1] then return end
-    local top = UIManager._window_stack[#UIManager._window_stack]
-    if not (top and top.widget == plugin.ui) or plugin.previewing
+    -- skip invisible overlays (Bookends keeps one above the reader at all times)
+    local top
+    for n = #UIManager._window_stack, 1, -1 do
+        top = UIManager._window_stack[n].widget
+        if not top.invisible then break end
+    end
+    if top ~= plugin.ui or plugin.previewing
             or not plugin.current or plugin:hidden()
             or not G_reader_settings:nilOrTrue("bookframes_lock_frame")
             -- PDF, CBZ and DjVu pages may refresh the frame if the user asks
