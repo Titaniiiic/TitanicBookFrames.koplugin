@@ -46,7 +46,8 @@ end
 local clear = { top = 0, bottom = 0 }
 
 -- adjust: left/right/top/bottom = pull that side in (negative = stretch out),
--- zoom = percent, dx/dy = move, text = extra text margin (screen px)
+-- zoom = percent, dx/dy = move, text = extra text margin (screen px),
+-- text_top/text_bottom = extra on that side only
 local function frameBox(adjust)
     local a = adjust or {}
     local W, H = Screen:getWidth(), Screen:getHeight() - clear.top - clear.bottom
@@ -245,6 +246,8 @@ function Panel:build()
             { b(_("Stretch sides (mm)…"), function() self.stretching = true; self:refresh() end) },
             { b(_("Zoom −"), nudge("zoom", -1)), b(_("Zoom +"), nudge("zoom", 1)) },
             { b(_("Text margin −"), nudge("text", -10)), b(_("Text margin +"), nudge("text", 10)) },
+            { b(_("Top text −"), nudge("text_top", -10)), b(_("Top text +"), nudge("text_top", 10)) },
+            { b(_("Bottom text −"), nudge("text_bottom", -10)), b(_("Bottom text +"), nudge("text_bottom", 10)) },
             { cancel, b(_("Reset"), function() plugin.adjust = {}; plugin:refit(); self:refresh() end), where,
               b(_("Done"), function() self.adjusting = false; plugin:refit(); self:refresh() end) },
         }
@@ -426,10 +429,10 @@ function Panel:change(key, step)
     end
     value = value + step
     if key == "zoom" then value = math.max(50, math.min(150, value))
-    elseif key == "text" then value = math.max(-100, math.min(250, value))
+    elseif key == "text" or key == "text_top" or key == "text_bottom" then value = math.max(-100, math.min(250, value))
     elseif key ~= "dx" and key ~= "dy" then value = math.max(-200, math.min(400, value)) end
     a[key] = value
-    if key == "text" then self.plugin:refit() end
+    if key == "text" or key == "text_top" or key == "text_bottom" then self.plugin:refit() end
     UIManager:setDirty("all", "ui")
 end
 
@@ -1708,13 +1711,14 @@ function BookFrames:setMargins(rel, margins)
         local kx, ky = fw / 1264, fh / 1680
         h = { m(i[1] * kx + fx + extra), m(i[2] * kx + W - fx - fw + extra) }
         local reserve = self.reserve or { top = 0, bottom = 0 }
-        t = m(i[3] * ky + fy + reserve.top + extra)
+        local a = self.adjust or {}
+        t = m(i[3] * ky + fy + reserve.top + extra + (a.text_top or 0))
         -- KOReader adds the footer height to the bottom margin itself, so don't count it twice
         local added = 0
         if clearanceMode() ~= "off" and not self.ui.view.footer.reclaim_height then
             added = self.ui.view.footer:getHeight()
         end
-        b = m(i[4] * ky + H - fy - fh + reserve.bottom - added + extra)
+        b = m(i[4] * ky + H - fy - fh + reserve.bottom - added + extra + (a.text_bottom or 0))
     else
         settings:delSetting("bookframe_old_margins")
     end
