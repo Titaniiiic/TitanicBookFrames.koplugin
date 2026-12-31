@@ -5,7 +5,23 @@
 ### First-class frames for every page. All aboard, KOReader readers!
 
 <img src="Preview/TBF1-v3.0.png" width="100%">
+
+&nbsp;
+
+&nbsp;
+
+&nbsp;
+
+&nbsp;
+
+&nbsp;
+
+&nbsp;
+
 <img src="Preview/TBF2-v3.0.png" width="100%">
+
+&nbsp;
+
 <img src="Preview/TBF3-v3.0.png" width="100%">
 
 **Your e-reader shows words. Now let it show off.**
