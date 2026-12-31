@@ -6,7 +6,6 @@
 
 <img src="Preview/TBF1-v3.0.png" width="100%">
 <img src="Preview/TBF2-v3.0.png" width="100%">
-<img src="Preview/TBF4-v3.0.png" width="100%">
 <img src="Preview/TBF3-v3.0.png" width="100%">
 
 **Your e-reader shows words. Now let it show off.**
