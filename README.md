@@ -6,24 +6,6 @@
 
 <img src="Preview/TBF1-v3.0.png" width="100%">
 
-&nbsp;
-
-&nbsp;
-
-&nbsp;
-
-&nbsp;
-
-&nbsp;
-
-&nbsp;
-
-<img src="Preview/TBF2-v3.0.png" width="100%">
-
-&nbsp;
-
-<img src="Preview/TBF3-v3.0.png" width="100%">
-
 **Your e-reader shows words. Now let it show off.**
 
 ---
@@ -41,6 +23,8 @@ Read your mystery between **pharaohs' columns**. Take your philosophy inside a *
 
 ## 🌍 Choose your voyage
 
+<img src="Preview/TBF2-v3.0.png" width="100%">
+
 | Destination | Frames | What's waiting |
 |---|:---:|---|
 | 🏺 **Egyptian** | 29 | Columns, pylons, scarabs, lotus and desert nights |
@@ -54,6 +38,8 @@ Read your mystery between **pharaohs' columns**. Take your philosophy inside a *
 **100 frames** in all, plus **16 chapter art designs**.
 
 ## ⚡ Why you'll love it
+
+<img src="Preview/TBF3-v3.0.png" width="100%">
 
 - 👀 **Try before you commit.** Preview frames live on your own page and swipe from one to the next.
 - 🎯 **Fit it perfectly.** Stretch any side in steps as fine as **0.1 mm**.
