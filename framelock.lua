@@ -39,7 +39,19 @@ local function areas(plugin)
             left, right = math.min(left, plugin.side.left), math.max(right, sw - plugin.side.right)
         end
     end
-    add(left, fy + math.ceil(i[3] * ky), right, last)
+    local top = fy + math.ceil(i[3] * ky)
+    -- text margins can put the text over the frame: refresh wherever the text reaches
+    if plugin.ui.rolling then
+        local conf = plugin.ui.document.configurable
+        local unit = Screen:scaleBySize(1000) / 1000
+        local h = conf.h_page_margins
+        local added = view.footer_visible and footer and not footer.reclaim_height and footer:getHeight() or 0
+        left = math.min(left, math.floor(h[1] * unit))
+        right = math.max(right, sw - math.floor(h[2] * unit))
+        top = math.min(top, math.floor(conf.t_page_margin * unit))
+        last = math.max(last, sh - math.floor(conf.b_page_margin * unit) - added)
+    end
+    add(left, top, right, last)
     add(0, 0, sw, fy)
     add(0, fy + fh, sw, sh)
     return list

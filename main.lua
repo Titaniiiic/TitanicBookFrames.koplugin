@@ -20,11 +20,13 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local Menu = require("ui/widget/menu")
 local UIManager = require("ui/uimanager")
 local lfs = require("libs/libkoreader-lfs")
-local _ = require("gettext")
+local DIR = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
+local _ = dofile(DIR .. "i18n.lua")
+local movable = dofile(DIR .. "movable.lua")
 local Screen = Device.screen
 
 local SIDES = { "left", "right", "top", "bottom" }
-local SIDE_NAMES = { left = _("Left"), right = _("Right"), top = _("Top"), bottom = _("Bottom") }
+local SIDE_NAMES = { left = "Left", right = "Right", top = "Top", bottom = "Bottom" }
 local MM_STEPS = { 0.1, 0.5, 1, 5 }
 
 -- screen pixels in one millimetre
@@ -124,11 +126,11 @@ end
 
 -- name, "#RRGGBB"
 local COLORS = {
-    { _("Red"), "#C62828" }, { _("Orange"), "#EF6C00" }, { _("Gold"), "#B8860B" }, { _("Green"), "#2E7D32" },
-    { _("Teal"), "#00838F" }, { _("Blue"), "#1565C0" }, { _("Purple"), "#6A1B9A" }, { _("Pink"), "#D81B60" },
-    { _("Brown"), "#6D4C41" }, { _("Navy"), "#1A237E" }, { _("Maroon"), "#800000" }, { _("Black"), "#000000" },
+    { "Red", "#C62828" }, { "Orange", "#EF6C00" }, { "Gold", "#B8860B" }, { "Green", "#2E7D32" },
+    { "Teal", "#00838F" }, { "Blue", "#1565C0" }, { "Purple", "#6A1B9A" }, { "Pink", "#D81B60" },
+    { "Brown", "#6D4C41" }, { "Navy", "#1A237E" }, { "Maroon", "#800000" }, { "Black", "#000000" },
 }
-local CHANNELS = { _("Red"), _("Green"), _("Blue") }
+local CHANNELS = { "Red", "Green", "Blue" }
 
 local function hexToRgb(hex)
     local r, g, b = tostring(hex or ""):match("^%s*#?(%x%x)(%x%x)(%x%x)%s*$")
@@ -215,7 +217,7 @@ local function toggleFrameNight()
 end
 
 -- Control panel shown on top of the open book
-local Panel = InputContainer:extend{ plugin = nil, files = nil, index = 1, adjusting = false, stretching = false, coloring = false,
+local Panel = InputContainer:extend{ plugin = nil, files = nil, index = 1, adjusting = false, stretching = false, coloring = false, texting = false, choosing = false,
     step_mm = 0.5, at_top = false }
 
 function Panel:init()
@@ -231,12 +233,29 @@ function Panel:build()
     local function b(text, fn) return { text = text, callback = fn } end
     local function nudge(key, step) return function() self:change(key, step) end end
     local where = b(self.at_top and _("Panel to bottom") or _("Panel to top"), function()
-        self.at_top = not self.at_top
+        self.at_top, self.movable = not self.at_top, nil
         self:refresh()
     end)
     local cancel = b(_("Cancel"), function() self:finish(false) end)
     local rows
-    if self.coloring then
+    if self.choosing then
+        local text = b(" " .. _("Text Adjust"), function()
+            self.choosing, self.texting = false, true
+            plugin:refit()
+            self:refresh()
+        end)
+        text.enabled = plugin.ui.rolling ~= nil -- PDFs and comics have no text margins
+        rows = {
+            { text, b("\239\129\135 " .. _("Frame Adjust"), function()
+                self.choosing, self.adjusting = false, true
+                plugin:refit()
+                self:refresh()
+            end) },
+            { b(_("‹ Back"), function() self.choosing = false; self:refresh() end), where },
+        }
+    elseif self.texting then
+        rows = self:textRows(where, cancel)
+    elseif self.coloring then
         rows = self:colorRows(where, cancel)
     elseif self.stretching then
         rows = self:stretchRows(where, cancel)
@@ -245,11 +264,12 @@ function Panel:build()
             { b("←", nudge("dx", -5)), b("↑", nudge("dy", -5)), b("↓", nudge("dy", 5)), b("→", nudge("dx", 5)) },
             { b(_("Stretch sides (mm)…"), function() self.stretching = true; self:refresh() end) },
             { b(_("Zoom −"), nudge("zoom", -1)), b(_("Zoom +"), nudge("zoom", 1)) },
-            { b(_("Text margin −"), nudge("text", -10)), b(_("Text margin +"), nudge("text", 10)) },
-            { b(_("Top text −"), nudge("text_top", -10)), b(_("Top text +"), nudge("text_top", 10)) },
-            { b(_("Bottom text −"), nudge("text_bottom", -10)), b(_("Bottom text +"), nudge("text_bottom", 10)) },
-            { cancel, b(_("Reset"), function() plugin.adjust = {}; plugin:refit(); self:refresh() end), where,
-              b(_("Done"), function() self.adjusting = false; plugin:refit(); self:refresh() end) },
+            { cancel, b(_("Reset"), function()
+                  local a = plugin.adjust -- text margins have their own dialog
+                  plugin.adjust = { text = a.text, text_left = a.text_left, text_right = a.text_right,
+                      text_top = a.text_top, text_bottom = a.text_bottom }
+                  plugin:refit(); self:refresh() end), where,
+              b(_("Apply"), function() self:finish(true) end) },
         }
     else
         local name = self.files[self.index]:match("([^/]+)%.%w+$"):gsub("_", " ")
@@ -257,25 +277,55 @@ function Panel:build()
             { b(_("◀ Previous"), function() self:step(-1) end), b(_("Next ▶"), function() self:step(1) end) },
             { b(string.format("%s  (%d/%d)", name, self.index, #self.files), function() end) },
             self:extraRow(),
-            -- "Browse Frames": same list as "Choose frame", on top of this dialog; closing it comes back here
-            { b(_("▦ Browse Frames"), function() plugin:browse(plugin.root) end),
+            -- the folder list, on top of this dialog; closing it comes back here
+            { b(plugin:isFavorite(self.files[self.index]) and _("★ Favorite") or _("☆ Add to favorites"),
+                  function() plugin:toggleFavorite(self.files[self.index]); self:refresh() end),
               b((enabled("fast_browse") and "☑ " or "☐ ") .. _("Fast Browse"), function() self:toggleFastBrowse() end) },
-            { b(_("Adjust"), function() self.adjusting = true; self:refresh() end),
-              b(_("Color"), function() self.coloring = true; self:refresh() end), where },
+            { b(" " .. _("Adjust"), function() self.choosing = true; self:refresh() end),
+              b(" " .. _("Color"), function() self.coloring = true; self:refresh() end), where },
             { cancel, b(_("Apply"), function() self:finish(true) end) },
         }
     end
     local width = math.floor(self.dimen.w * 0.92)
-    self.box = FrameContainer:new{ background = Blitbuffer.COLOR_WHITE, bordersize = 3,
-        padding = 8, ButtonTable:new{ width = width, buttons = rows, show_parent = self } }
-    self[1] = self.box
+    movable(self, ButtonTable:new{ width = width, buttons = rows, show_parent = self }, 3, 8)
 end
 
--- favorite star and frame night mode switch
+-- text margins in millimetres: + moves the text inwards, - outwards over the frame
+function Panel:textRows(where, cancel)
+    local plugin = self.plugin
+    local function b(text, fn) return { text = text, callback = fn or function() end } end
+    local rows = { { b(_("Text margins  (+ in, − out)")) } }
+    local function row(key, label)
+        local mm = (plugin.adjust[key] or 0) / pxPerMm()
+        if math.abs(mm) < 0.05 then mm = 0 end
+        local function move(sign)
+            return function() self:change(key, sign * self.step_mm * pxPerMm()); self:refresh() end
+        end
+        rows[#rows+1] = { b("−", move(-1)), b(string.format("%s: %+.1f mm", label, mm)), b("+", move(1)) }
+    end
+    for _i, side in ipairs(SIDES) do row("text_" .. side, _(SIDE_NAMES[side])) end
+    row("text", _("All Text"))
+    local steps = {}
+    for i, mm in ipairs(MM_STEPS) do
+        steps[i] = b((mm == self.step_mm and "● " or "") .. string.format("%g mm", mm),
+            function() self.step_mm = mm; self:refresh() end)
+    end
+    rows[#rows+1] = steps
+    rows[#rows+1] = { cancel,
+        b(_("Reset"), function()
+            local a = plugin.adjust
+            a.text, a.text_left, a.text_right, a.text_top, a.text_bottom = nil, nil, nil, nil, nil
+            plugin:refit(); self:refresh()
+        end),
+        where,
+        b(_("Apply"), function() self:finish(true) end) }
+    return rows
+end
+
+-- the frame folders and the frame night mode switch
 function Panel:extraRow()
     local plugin, path = self.plugin, self.files[self.index]
-    local row = { { text = plugin:isFavorite(path) and _("★ Favorite") or _("☆ Add to favorites"),
-        callback = function() plugin:toggleFavorite(path); self:refresh() end } }
+    local row = { { text = _("▦ See all frames"), callback = function() plugin:browse(plugin.root) end } }
     row[2] = { text = frameNight() and "☾ " .. _("Frame night mode: on") or "☾ " .. _("Frame night mode: off"),
         callback = function()
             toggleFrameNight()
@@ -296,13 +346,13 @@ function Panel:stretchRows(where, cancel)
         end
     end
     local rows = { { b(_("Stretch sides  (+ out, − in)")) } }
-    for _, side in ipairs(SIDES) do
+    for _i, side in ipairs(SIDES) do
         local a = plugin.adjust
         local px = a[side] or ((side == "left" or side == "right") and a.sx or a.sy) or 0
         local mm = -px / pxPerMm()
         if math.abs(mm) < 0.05 then mm = 0 end
         rows[#rows+1] = { b("−", stretch({ side }, -1)),
-            b(string.format("%s: %+.1f mm", SIDE_NAMES[side], mm)),
+            b(string.format("%s: %+.1f mm", _(SIDE_NAMES[side]), mm)),
             b("+", stretch({ side }, 1)) }
     end
     rows[#rows+1] = { b("−", stretch(SIDES, -1)), b(_("All sides")), b("+", stretch(SIDES, 1)) }
@@ -321,11 +371,7 @@ function Panel:stretchRows(where, cancel)
             self:refresh()
         end),
         where,
-        b(_("Back"), function()
-            self.stretching, self.adjusting = false, true
-            plugin:refit()
-            self:refresh()
-        end),
+        b(_("Apply"), function() self:finish(true) end),
     }
     return rows
 end
@@ -344,7 +390,7 @@ function Panel:colorRows(where, cancel)
         local row = {}
         for j = i, i + 3 do
             local name, hex = COLORS[j][1], COLORS[j][2]
-            row[#row+1] = b(plugin.color == hex and "● " .. name or name, set(hex))
+            row[#row+1] = b((plugin.color == hex and "● " or "") .. _(name), set(hex))
         end
         rows[#rows+1] = row
     end
@@ -357,7 +403,7 @@ function Panel:colorRows(where, cancel)
                 set(rgbToHex(c[1], c[2], c[3]))()
             end
         end
-        rows[#rows+1] = { b("−", shift(-17)), b(string.format("%s: %d", name, ({ r, g, bl })[i])),
+        rows[#rows+1] = { b("−", shift(-17)), b(string.format("%s: %d", _(name), ({ r, g, bl })[i])),
             b("+", shift(17)) }
     end
     rows[#rows+1] = { b(_("Original"), set(nil)), b(_("Hex code…"), function() self:hexDialog() end) }
@@ -371,7 +417,7 @@ function Panel:hexDialog()
         title = _("Color code, for example #1565C0"),
         input = self.plugin.color or "#",
         buttons = {{
-            { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+            { text = _("‹ Back"), id = "close", callback = function() UIManager:close(dialog) end },
             { text = _("OK"), is_enter_default = true, callback = function()
                 local r, g, b = hexToRgb(dialog:getInputText())
                 if not r then
@@ -392,7 +438,7 @@ function Panel:paintTo(bb, x, y)
     local size = self.box:getSize()
     local top = self.at_top and math.floor(self.dimen.h * 0.07)
         or self.dimen.h - size.h - math.floor(self.dimen.h * 0.07)
-    self.box:paintTo(bb, x + math.floor((self.dimen.w - size.w) / 2), y + top)
+    self.movable:paintTo(bb, x + math.floor((self.dimen.w - size.w) / 2), y + top)
 end
 
 function Panel:refresh()
@@ -429,25 +475,17 @@ function Panel:change(key, step)
     end
     value = value + step
     if key == "zoom" then value = math.max(50, math.min(150, value))
-    elseif key == "text" or key == "text_top" or key == "text_bottom" then value = math.max(-100, math.min(250, value))
+    elseif key:match("^text") then value = math.max(-400, math.min(400, value))
     elseif key ~= "dx" and key ~= "dy" then value = math.max(-200, math.min(400, value)) end
     a[key] = value
-    if key == "text" or key == "text_top" or key == "text_bottom" then self.plugin:refit() end
+    if key:match("^text") then self.plugin:refit() end
     UIManager:setDirty("all", "ui")
 end
 
 function Panel:onSwipe(_, ges)
-    if self.stretching or self.coloring then return true end -- no accidental moves while fine-tuning
-    if not self.adjusting then
-        if ges.direction == "west" then self:step(1) elseif ges.direction == "east" then self:step(-1) end
-        return true
-    end
-    -- swipe anywhere to drag the frame that far
-    local d, a = ges.direction, self.plugin.adjust
-    local dist = math.floor(ges.distance or 40)
-    if d:match("east") then a.dx = (a.dx or 0) + dist elseif d:match("west") then a.dx = (a.dx or 0) - dist end
-    if d:match("south") then a.dy = (a.dy or 0) + dist elseif d:match("north") then a.dy = (a.dy or 0) - dist end
-    UIManager:setDirty("all", "ui")
+    -- only browsing reacts to swipes, so fine-tuning can't move anything by accident
+    if self.adjusting or self.stretching or self.coloring or self.texting or self.choosing then return true end
+    if ges.direction == "west" then self:step(1) elseif ges.direction == "east" then self:step(-1) end
     return true
 end
 
@@ -530,7 +568,7 @@ function Grid:build()
         { text = "◀", callback = function() self:turn(-1) end },
         { text = string.format("%d / %d", self.page, pages), callback = function() end },
         { text = "▶", callback = function() self:turn(1) end },
-        { text = _("Close"), callback = function() self.plugin:closeMenu(self) end },
+        { text = _("‹ Back"), callback = function() self.plugin:closeMenu(self) end },
     }
     -- an owner with closeAll (chapter art): Back goes up one level, Close leaves the browser
     if self.plugin.closeAll then
@@ -652,15 +690,20 @@ function BookFrames:onReaderReady()
     end
     local assigned = (setting("assigned") or {})[file]
     local choice = assigned
+    local inherited
     if not choice and ds:readSetting("bookframe") == nil and ds:readSetting("percent_finished") == nil then
-        choice = setting("default") -- first time this book is opened
+        -- first time this book is opened: series or folder default, then the one for new books
+        inherited = self:defaultFor(file)
+        choice = inherited or setting("default")
     end
     if choice then
         ds:saveSetting("bookframe", choice.frame)
         ds:saveSetting("bookframe_color", choice.color)
         ds:saveSetting("bookframe_adjust", copy(choice.adjust))
+        if (assigned or inherited) and (setting("rotate") or "off") ~= "off" then
+            ds:saveSetting("bookframe_pinned", true)
+        end
         if assigned then
-            if (setting("rotate") or "off") ~= "off" then ds:saveSetting("bookframe_pinned", true) end
             local all = setting("assigned")
             all[file] = nil
             store("assigned", all)
@@ -906,16 +949,15 @@ function PickPanel:build()
         { b(_("◀ Previous"), function() self:step(-1) end), b(_("Next ▶"), function() self:step(1) end) },
         { b(_("Include all"), all(true)), b(_("Include none"), all(nil)) },
         { b(_("Cancel"), function() self:finish(false) end),
-          b(string.format("%s (%d)", _("Done"), count), function() self:finish(true) end) },
+          b(string.format("%s (%d)", _("Done"), count), function() self:finish(true) end),
+          b(_("‹ Back"), function() self:finish(false); self.plugin:askRotationFolder(self.folder) end) },
     }
-    self.box = FrameContainer:new{ background = Blitbuffer.COLOR_WHITE, bordersize = 3, padding = 8,
-        ButtonTable:new{ width = math.floor(self.dimen.w * 0.66), buttons = rows, show_parent = self } }
-    self[1] = self.box
+    movable(self, ButtonTable:new{ width = math.floor(self.dimen.w * 0.66), buttons = rows, show_parent = self }, 3, 8)
 end
 
 function PickPanel:paintTo(bb, x, y)
     local size = self.box:getSize()
-    self.box:paintTo(bb, x + math.floor((self.dimen.w - size.w) / 2),
+    self.movable:paintTo(bb, x + math.floor((self.dimen.w - size.w) / 2),
         y + math.floor((self.dimen.h - size.h) / 2))
 end
 
@@ -979,7 +1021,7 @@ function BookFrames:askRotationFolder(folder, touchmenu)
             self:toggleRotationFolder(folder); update()
         end))
     end
-    table.insert(buttons, choice(_("Cancel"), function() end))
+    table.insert(buttons, choice(_("‹ Back"), function() end))
     dialog = ButtonDialog:new{ title = folder:gsub("_", " "), title_align = "center", buttons = buttons }
     UIManager:show(dialog)
 end
@@ -1054,8 +1096,26 @@ local function booksIn(dir, deep, found)
     return found
 end
 
+-- saved defaults are keyed by folder, or by series name and the folder it was set in
+local function seriesKey(series, dir) return series .. "\n" .. dir end
+
+function BookFrames:defaultFor(file)
+    local dir = file:match("^(.*)/") or ""
+    local series = self.ui.doc_props and self.ui.doc_props.series
+    local by_series = setting("series_defaults") or {}
+    if series and series ~= "" then
+        local at = dir
+        for _i = 0, 2 do -- the folder and up to two levels of subfolders
+            if at and by_series[seriesKey(series, at)] then return by_series[seriesKey(series, at)] end
+            at = at and at:match("^(.*)/")
+        end
+    end
+    return (setting("folder_defaults") or {})[dir]
+end
+
 function BookFrames:applyToBooks(by_series)
     local file = self.ui.document.file
+    local dir = file:match("^(.*)/")
     local series = self.ui.doc_props and self.ui.doc_props.series
     if by_series and (not series or series == "") then
         UIManager:show(InfoMessage:new{ text = _("This book has no series in its metadata.") })
@@ -1065,7 +1125,7 @@ function BookFrames:applyToBooks(by_series)
     UIManager:show(scanning)
     UIManager:forceRePaint()
     local books = {}
-    for _, path in ipairs(booksIn(file:match("^(.*)/"), by_series and 2 or 0)) do
+    for _i, path in ipairs(booksIn(dir, by_series and 2 or 0)) do
         if path ~= file then
             local match = not by_series
             if by_series then
@@ -1076,19 +1136,81 @@ function BookFrames:applyToBooks(by_series)
         end
     end
     UIManager:close(scanning)
-    if #books == 0 then
-        UIManager:show(InfoMessage:new{ text = _("No other matching books found.") })
-        return
-    end
     local frame, color, adjust = self.current, self.color, copy(self.adjust)
+    local name = by_series and "series_defaults" or "folder_defaults"
+    local key = by_series and seriesKey(series, dir) or dir
     UIManager:show(ConfirmBox:new{
-        text = _("Use this frame for other books? Each gets it when next opened. Books found: ") .. #books,
+        text = _("Use this frame as the default? Other books found: ") .. #books,
         ok_text = _("Apply"),
         ok_callback = function()
+            local function choice(from) return { frame = frame, color = color, adjust = copy(adjust), from = from } end
+            local defaults = copy(setting(name))
+            defaults[key] = choice()
+            store(name, defaults) -- for books added later
             local all = copy(setting("assigned"))
-            for _, path in ipairs(books) do all[path] = { frame = frame, color = color, adjust = copy(adjust) } end
-            store("assigned", all)
+            for _i, path in ipairs(books) do all[path] = choice(key) end
+            store("assigned", all) -- for the books already there
+            self.ui.doc_settings:saveSetting("bookframe", frame)
+            self.ui.doc_settings:saveSetting("bookframe_color", color)
+            self.ui.doc_settings:saveSetting("bookframe_adjust", copy(adjust))
         end })
+end
+
+-- the saved default that covers this book, if any
+function BookFrames:defaultKey(by_series)
+    local dir = self.ui.document.file:match("^(.*)/")
+    if not by_series then return (setting("folder_defaults") or {})[dir] and dir end
+    local series = self.ui.doc_props and self.ui.doc_props.series
+    if not series or series == "" then return end
+    local saved = setting("series_defaults") or {}
+    local at = dir
+    for _i = 0, 2 do
+        if at and saved[seriesKey(series, at)] then return seriesKey(series, at) end
+        at = at and at:match("^(.*)/")
+    end
+end
+
+function BookFrames:clearDefaults(by_series)
+    local key = self:defaultKey(by_series)
+    if not key then return end
+    local name = by_series and "series_defaults" or "folder_defaults"
+    local defaults = copy(setting(name))
+    defaults[key] = nil
+    store(name, defaults)
+    local all = copy(setting("assigned"))
+    for path, choice in pairs(all) do
+        if choice.from == key then all[path] = nil end
+    end
+    store("assigned", all)
+    UIManager:show(InfoMessage:new{ text = _("Default cleared. Books already opened keep their frame.") })
+end
+
+function BookFrames:defaultItems()
+    local function scope(by_series)
+        return {
+            { text = _("Use the current frame as default"),
+              enabled_func = function() return self.current ~= nil end,
+              callback = function() self:applyToBooks(by_series) end },
+            { text = _("Clear default options"),
+              enabled_func = function() return self:defaultKey(by_series) ~= nil end,
+              callback = function() self:clearDefaults(by_series) end },
+        }
+    end
+    return {
+        { text = _("New books"), sub_item_table = {
+            { text = _("Use the current frame as default"),
+              enabled_func = function() return self.current ~= nil end,
+              callback = function()
+                  store("default", { frame = self.current, color = self.color, adjust = copy(self.adjust) })
+                  UIManager:show(InfoMessage:new{ text = _("New books will get this frame."), timeout = 2 })
+              end },
+            { text = _("Clear default"),
+              enabled_func = function() return setting("default") ~= nil end,
+              callback = function() store("default", nil) end },
+        } },
+        { text = _("Every book in this folder"), sub_item_table = scope(false) },
+        { text = _("This series (folder and subfolders)"), sub_item_table = scope(true) },
+    }
 end
 
 -- How far Bookends' text and horizontal bars reach in from the top and bottom.
@@ -1466,7 +1588,7 @@ function PadPanel:build()
     end
     local sides = {}
     for i, name in ipairs(SIDES) do
-        sides[i] = b((name == side and "● " or "") .. SIDE_NAMES[name], function()
+        sides[i] = b((name == side and "● " or "") .. _(SIDE_NAMES[name]), function()
             self.side = name
             self:refresh()
         end)
@@ -1493,7 +1615,7 @@ function PadPanel:build()
         { step(-10), step(-1), b(shown), step(1), step(10) },
         { b(_("Cancel"), function() self:finish(false) end),
           b(_("Reset side"), function() self:setSide(0, true) end),
-          b(_("Done"), function() self:finish(true) end) },
+          b(_("Apply"), function() self:finish(true) end) },
     }
     local pads = setting("overlay_pads")
     if pads and pads[self.frame_rel] then
@@ -1505,9 +1627,7 @@ function PadPanel:build()
             self:refresh()
         end) })
     end
-    self.box = FrameContainer:new{ background = Blitbuffer.COLOR_WHITE, bordersize = 2, padding = 2,
-        ButtonTable:new{ width = math.floor(self.dimen.w * 0.8), buttons = rows, show_parent = self } }
-    self[1] = self.box
+    movable(self, ButtonTable:new{ width = math.floor(self.dimen.w * 0.8), buttons = rows, show_parent = self }, 2, 2)
 end
 
 function PadPanel:paintTo(bb, x, y)
@@ -1527,7 +1647,7 @@ function PadPanel:paintTo(bb, x, y)
     -- stay away from the side being edited
     local size = self.box:getSize()
     local top = self.side == "bottom" and math.floor(H * 0.08) or H - size.h - math.floor(H * 0.08)
-    self.box:paintTo(bb, x + math.floor((W - size.w) / 2), y + top)
+    self.movable:paintTo(bb, x + math.floor((W - size.w) / 2), y + top)
 end
 
 function PadPanel:refresh()
@@ -1709,9 +1829,9 @@ function BookFrames:setMargins(rel, margins)
         local W, H = Screen:getWidth(), Screen:getHeight()
         local function m(px) return math.max(0, math.ceil(px / unit)) end
         local kx, ky = fw / 1264, fh / 1680
-        h = { m(i[1] * kx + fx + extra), m(i[2] * kx + W - fx - fw + extra) }
-        local reserve = self.reserve or { top = 0, bottom = 0 }
         local a = self.adjust or {}
+        h = { m(i[1] * kx + fx + extra + (a.text_left or 0)), m(i[2] * kx + W - fx - fw + extra + (a.text_right or 0)) }
+        local reserve = self.reserve or { top = 0, bottom = 0 }
         t = m(i[3] * ky + fy + reserve.top + extra + (a.text_top or 0))
         -- KOReader adds the footer height to the bottom margin itself, so don't count it twice
         local added = 0
@@ -1768,7 +1888,7 @@ function BookFrames:startPreview(files, index, adjusting, stretching, coloring, 
     self.current = files[index]:sub(#self.root + 2)
     self:updateClearance()
     -- the Adjust, Stretch and Color dialogs need the text fitted from the start
-    if adjusting or stretching or coloring or not enabled("fast_browse") then self:refit() end
+    if adjusting or stretching or coloring or (class and class.texting) or not enabled("fast_browse") then self:refit() end
     self.panel = (class or Panel):new{ plugin = self, files = files, index = index,
         adjusting = adjusting, stretching = stretching,
         coloring = coloring, dithered = self.color ~= nil }
@@ -1888,12 +2008,20 @@ function BookFrames:browse(dir)
         table.insert(items, item)
     end
     if dir == self.root then
+        table.insert(items, { text = _("‹ Back"), callback = function()
+            self:closeMenus()
+            if not self.previewing then self:backToMenu() end
+        end })
         table.insert(items, #folders + 1, { text = _("★ Favorites"), callback = function()
             local favorites = self:favoritePaths()
             if #favorites > 0 then return self:browseGrid(favorites, self.root) end
             self:browse(self.root) -- stay in the browser when nothing is starred
             self:showGrid(favorites) -- says how to star a frame
         end })
+        -- Back goes first, above the folders
+        for i, item in ipairs(items) do
+            if item.text == _("‹ Back") then table.insert(items, 1, table.remove(items, i)); break end
+        end
     else
         table.insert(items, 1, { text = _("‹ Back"), callback = function()
             self:closeMenus()
@@ -2001,7 +2129,7 @@ function BookFrames:savePresetDialog()
     dialog = InputDialog:new{
         title = _("Preset name"),
         buttons = {{
-            { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+            { text = _("‹ Back"), id = "close", callback = function() UIManager:close(dialog) end },
             { text = _("Save"), is_enter_default = true, callback = function()
                 local name = dialog:getInputText()
                 if name == "" then return end
@@ -2077,59 +2205,87 @@ function BookFrames:refreshItems()
     return items
 end
 
+-- leave a dialog for the reader's menu
+function BookFrames:backToMenu()
+    UIManager:nextTick(function()
+        if self.ui.document then self.ui:handleEvent(Event:new("ShowMenu")) end
+    end)
+end
+
+local LANGUAGES = { { nil, "Follow KOReader" }, { "en", "English" }, { "es", "Español" }, { "it", "Italiano" },
+    { "fr", "Français" }, { "de", "Deutsch" }, { "pt", "Português" }, { "ro", "Română" }, { "ar", "العربية" } }
+
+function BookFrames:languageItems()
+    local items = {}
+    for n, entry in ipairs(LANGUAGES) do
+        local code, name = entry[1], entry[2]
+        items[n] = { text_func = function() return code and name or _(name) end,
+            checked_func = function() return setting("language") == code end,
+            callback = function(touchmenu)
+                store("language", code)
+                if touchmenu then touchmenu:closeMenu() end -- reopen to see the new language
+            end }
+    end
+    return items
+end
+
+-- plain lines in the menu itself; tapping them does nothing
+function BookFrames:aboutItems()
+    local items = {}
+    for i, text in ipairs({
+        _("Version: ") .. "3.0",
+        _("Developer: ") .. "Titaniiiic (Mourad El-Nemr)",
+        _("Email: ") .. "mourad.wail2@gmail.com",
+        _("Support me at: ") .. "https://ko-fi.com/titaniiiic",
+    }) do
+        items[i] = { text = text, keep_menu_open = true, callback = function() end }
+    end
+    return items
+end
+
 function BookFrames:menuItems()
     local items = {
-            { text = _("Choose frame"), callback = function() self:browse(self.root) end },
-            { text = _("Browse frames in current folder"),
-              enabled_func = function() return self.current ~= nil end,
-              callback = function() self:previewCurrent() end },
-            { text = _("Frame Customization"), sub_item_table = {
-                { text = _("Move, resize and margins"),
+            { text = "▦ " .. _("Browse Frames"), callback = function()
+                  -- with a frame: its dialog; without one: the folder list
+                  if self.current then self:previewCurrent() else self:browse(self.root) end
+              end },
+            { text = " " .. _("Frame Customization"), sub_item_table = {
+                { text = " " .. _("Move, resize and margins"),
                   enabled_func = function() return self.current ~= nil end,
                   callback = function() self:previewCurrent(true) end },
-                { text = _("Stretch sides (mm)"),
-                  enabled_func = function() return self.current ~= nil end,
-                  callback = function() self:previewCurrent(false, true) end },
-                { text = _("Frame color (color e-ink)"),
+                { text = " " .. _("Frame color (color e-ink)"),
                   enabled_func = function() return self.current ~= nil end,
                   callback = function() self:previewCurrent(false, false, true) end },
                 { text = "☾ " .. _("Frame night mode"), checked_func = frameNight, callback = toggleFrameNight },
-                { text = _("Frame Refresh"), sub_item_table_func = function() return self:refreshItems() end },
-                { text = _("Status bar clearance"), sub_item_table_func = function() return self:clearanceItems() end },
-                { text = _("Random or rotating frame"), sub_item_table_func = function() return self:rotationItems() end },
+                { text = " " .. _("Frame Refresh"), sub_item_table_func = function() return self:refreshItems() end },
+                { text = " " .. _("Status bar clearance"), sub_item_table_func = function() return self:clearanceItems() end },
+                { text = " " .. _("Random or rotating frame"), sub_item_table_func = function() return self:rotationItems() end },
+                { text = " " .. _("Hide in PDFs and comics"),
+                  checked_func = function() return enabled("skip_fixed") end,
+                  callback = function()
+                      G_reader_settings:flipNilOrFalse("bookframes_skip_fixed")
+                      self:updateClearance()
+                      UIManager:setDirty("all", "full")
+                  end },
             } },
-            { text = _("Chapter art"), enabled_func = function() return self.ui.rolling ~= nil end,
+            { text = " " .. _("Text Margin (Text Customization)"),
+              enabled_func = function() return self.current ~= nil and self.ui.rolling ~= nil end,
+              callback = function()
+                  local paths, index = self:siblings()
+                  self:startPreview(paths, index, false, false, false, Panel:extend{ texting = true })
+              end },
+            { text = " " .. _("Chapter art"), enabled_func = function() return self.ui.rolling ~= nil end,
               callback = function(touchmenu)
                   if touchmenu then touchmenu:closeMenu() end
                   self.chapter_art:customize()
               end },
-            { text = _("Default frame for new books"), sub_item_table = {
-                { text = _("Use the current frame as default"),
-                  enabled_func = function() return self.current ~= nil end,
-                  callback = function()
-                      store("default", { frame = self.current, color = self.color, adjust = copy(self.adjust) })
-                      UIManager:show(InfoMessage:new{ text = _("New books will get this frame."), timeout = 2 })
-                  end },
-                { text = _("Clear default"),
-                  enabled_func = function() return setting("default") ~= nil end,
-                  callback = function() store("default", nil) end },
-            } },
-            { text = _("Apply to other books"), enabled_func = function() return self.current ~= nil end,
-              sub_item_table = {
-                { text = _("Every book in this folder"), callback = function() self:applyToBooks(false) end },
-                { text = _("This series (folder and subfolders)"), callback = function() self:applyToBooks(true) end },
-            } },
-            { text = _("Hide in PDFs and comics"),
-              checked_func = function() return enabled("skip_fixed") end,
-              callback = function()
-                  G_reader_settings:flipNilOrFalse("bookframes_skip_fixed")
-                  self:updateClearance()
-                  UIManager:setDirty("all", "full")
-              end },
-            { text = _("Presets"), sub_item_table_func = function() return self:presetItems() end },
-            { text = _("Remove frame from this book"),
+            { text = " " .. _("Default frames"), sub_item_table_func = function() return self:defaultItems() end },
+            { text = " " .. _("Presets"), sub_item_table_func = function() return self:presetItems() end },
+            { text = " " .. _("Remove frame from this book"),
               enabled_func = function() return self.current ~= nil end,
               callback = function() self.adjust, self.color = {}, nil; self:apply(nil) end },
+            { text = "\239\134\171 " .. _("Language"), sub_item_table_func = function() return self:languageItems() end },
+            { text = " " .. _("About"), sub_item_table = self:aboutItems() },
     }
     return items
 end

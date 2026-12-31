@@ -12,7 +12,9 @@ local lfs = require("libs/libkoreader-lfs")
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local Event = require("ui/event")
-local _ = require("gettext")
+local DIR = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
+local _ = dofile(DIR .. "i18n.lua")
+local movable = dofile(DIR .. "movable.lua")
 local Screen = Device.screen
 
 -- chapter start and chapter end each have their own design, width, gap and alignment
@@ -418,7 +420,7 @@ function Panel:colorRows()
         local row = {}
         for j = i, i + 3 do
             local name, hex = palette.colors[j][1], palette.colors[j][2]
-            row[#row+1] = b(color == hex and "● " .. name or name, set(hex))
+            row[#row+1] = b((color == hex and "● " or "") .. _(name), set(hex))
         end
         rows[#rows+1] = row
     end
@@ -431,12 +433,12 @@ function Panel:colorRows()
                 self:setColor(palette.toHex(c[1], c[2], c[3]))
             end
         end
-        rows[#rows+1] = { b("−", shift(-17)), b(string.format("%s: %d", name, ({ r, g, bl })[i])),
+        rows[#rows+1] = { b("−", shift(-17)), b(string.format("%s: %d", _(name), ({ r, g, bl })[i])),
             b("+", shift(17)) }
     end
     rows[#rows+1] = { b(_("Original"), set(nil)), b(_("Hex code…"), function() self:hexDialog() end) }
     rows[#rows+1] = { b(_("Cancel"), function() self:finish(false) end),
-        b(self.at_top and _("Panel down") or _("Panel up"), function() self.at_top = not self.at_top; self:refresh() end),
+        b(self.at_top and _("Panel down") or _("Panel up"), function() self.at_top, self.movable = not self.at_top, nil; self:refresh() end),
         b(_("Back"), function() self.coloring = false; self:refresh() end) }
     return rows
 end
@@ -454,7 +456,7 @@ function Panel:hexDialog()
         title = _("Color code, for example #1565C0"),
         input = partGet(self.part, "color") or "#",
         buttons = {{
-            { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+            { text = _("‹ Back"), id = "close", callback = function() UIManager:close(dialog) end },
             { text = _("OK"), is_enter_default = true, callback = function()
                 local r, g, b = palette.toRgb(dialog:getInputText())
                 if not r then
@@ -505,7 +507,7 @@ function Panel:build()
         { b(_("Gap −"), step("gap", -1, 0, 30)), b(string.format(_("Gap %d%%"), partGet(part, "gap"))),
           b(_("Gap +"), step("gap", 1, 0, 30)) },
         { b(_("▦ Browse art"), function() self:browse(art.root) end),
-          b(_("Color"), function() self.coloring = true; self:refresh() end) },
+          b(" " .. _("Color"), function() self.coloring = true; self:refresh() end) },
         options(partGet(part, "align"), { { "left", _("Left") }, { "center", _("Center") }, { "right", _("Right") } },
             function(v) change(part .. "_align", v) end),
     }
@@ -517,12 +519,10 @@ function Panel:build()
         if Screen.night_mode then change("night_keep", artNight()) else change("night_day", not artNight()) end
     end) })
     table.insert(rows, { b(_("Cancel"), function() self:finish(false) end),
-        b(self.at_top and _("Panel down") or _("Panel up"), function() self.at_top = not self.at_top; self:refresh() end),
-        b(_("Done"), function() self:finish(true) end) })
+        b(self.at_top and _("Panel down") or _("Panel up"), function() self.at_top, self.movable = not self.at_top, nil; self:refresh() end),
+        b(_("Apply"), function() self:finish(true) end) })
     if self.coloring then rows = self:colorRows() end
-    self.box = FrameContainer:new{ background = Blitbuffer.COLOR_WHITE, bordersize = 3, padding = 6,
-        ButtonTable:new{ width = math.floor(self.dimen.w * 0.9), buttons = rows, show_parent = self } }
-    self[1] = self.box
+    movable(self, ButtonTable:new{ width = math.floor(self.dimen.w * 0.9), buttons = rows, show_parent = self }, 3, 6)
 end
 
 function Panel:cycle(by)
@@ -606,6 +606,8 @@ function Panel:browse(dir)
         return
     end
     if dir == art.root then
+        table.insert(items, 1, { text = _("‹ Back"), callback = function()
+            plugin:closeMenus(); plugin:backToMenu() end })
         items[#items+1] = { text = _("★ Favorites"), callback = function() self:browse(nil) end }
         items[#items+1] = { text = _("Off"), callback = function() self:pick("off") end }
     end
@@ -635,7 +637,7 @@ function Panel:paintTo(bb, x, y)
     local size = self.box:getSize()
     local edge = math.floor(self.dimen.h * 0.04)
     local top = self.at_top and edge or self.dimen.h - size.h - edge
-    self.box:paintTo(bb, x + math.floor((self.dimen.w - size.w) / 2), y + top)
+    self.movable:paintTo(bb, x + math.floor((self.dimen.w - size.w) / 2), y + top)
 end
 
 function Panel:refresh()
