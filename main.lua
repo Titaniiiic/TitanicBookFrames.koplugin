@@ -434,7 +434,29 @@ function Panel:hexDialog()
     dialog:onShowKeyboard()
 end
 
+-- dotted lines where the text margins are now, drawn like the status bar clearance ones
+function Panel:paintMargins(bb, x, y)
+    local ui = self.plugin.ui
+    if not ui.rolling then return end
+    local conf, footer = ui.document.configurable, ui.view.footer
+    local W, H = self.dimen.w, self.dimen.h
+    -- the same sums KOReader makes when it lays out the page
+    local bottom = Screen:scaleBySize(conf.b_page_margin)
+        + (footer.reclaim_height and 0 or footer:getHeight())
+    local left = Screen:scaleBySize(conf.h_page_margins[1])
+    local right = W - Screen:scaleBySize(conf.h_page_margins[2]) - 4
+    local top = Screen:scaleBySize(conf.t_page_margin) + self.plugin:zenTop()
+    bottom = H - bottom - 4
+    for _, at in ipairs({ left, right }) do
+        for p = 0, H - 1, 40 do bb:paintRect(x + at, y + p, 4, 24, Blitbuffer.COLOR_BLACK) end
+    end
+    for _, at in ipairs({ top, bottom }) do
+        for p = 0, W - 1, 40 do bb:paintRect(x + p, y + at, 24, 4, Blitbuffer.COLOR_BLACK) end
+    end
+end
+
 function Panel:paintTo(bb, x, y)
+    if self.texting then self:paintMargins(bb, x, y) end
     local size = self.box:getSize()
     local top = self.at_top and math.floor(self.dimen.h * 0.07)
         or self.dimen.h - size.h - math.floor(self.dimen.h * 0.07)
@@ -1809,13 +1831,20 @@ function BookFrames:freeFrame()
     self.frame, self.key = nil, nil
 end
 
+-- ZenOS adds the height of its top status bar to the top margin when the page is laid out
+function BookFrames:zenTop()
+    local doc = self.ui.document
+    return doc and tonumber(doc._zen_top_status_bar_reserved_height) or 0
+end
+
 -- widen the margins of reflowable books (EPUB, MOBI...) so text clears the frame
 function BookFrames:setMargins(rel, margins)
     if not self.ui.rolling then return end
     local conf, settings = self.ui.document.configurable, self.ui.doc_settings
     local old = settings:readSetting("bookframe_old_margins")
     if not old then
-        old = { h = { unpack(conf.h_page_margins) }, t = conf.t_page_margin, b = conf.b_page_margin }
+        old = { h = { unpack(conf.h_page_margins) }, t = conf.t_page_margin, b = conf.b_page_margin,
+            sync = conf.sync_t_b_page_margins }
         settings:saveSetting("bookframe_old_margins", old)
     end
     local h, t, b = old.h, old.t, old.b
@@ -1832,7 +1861,7 @@ function BookFrames:setMargins(rel, margins)
         local a = self.adjust or {}
         h = { m(i[1] * kx + fx + extra + (a.text_left or 0)), m(i[2] * kx + W - fx - fw + extra + (a.text_right or 0)) }
         local reserve = self.reserve or { top = 0, bottom = 0 }
-        t = m(i[3] * ky + fy + reserve.top + extra + (a.text_top or 0))
+        t = m(i[3] * ky + fy + reserve.top + extra + (a.text_top or 0) - self:zenTop())
         -- KOReader adds the footer height to the bottom margin itself, so don't count it twice
         local added = 0
         if clearanceMode() ~= "off" and not self.ui.view.footer.reclaim_height then
@@ -1846,8 +1875,16 @@ function BookFrames:setMargins(rel, margins)
     if now[1] == h[1] and now[2] == h[2] and conf.t_page_margin == t and conf.b_page_margin == b then return end
     conf.h_page_margins, conf.t_page_margin, conf.b_page_margin = h, t, b
     self.ui:handleEvent(Event:new("SetPageHorizMargins", h))
-    self.ui:handleEvent(Event:new("SetPageTopMargin", t))
-    self.ui:handleEvent(Event:new("SetPageBottomMargin", b))
+    -- set top and bottom in one go: set one at a time, KOReader's "Sync T/B Margins"
+    -- (which ZenOS turns on) copies one over the other. Unequal values turn sync off.
+    self.ui:handleEvent(Event:new("SetPageTopAndBottomMargin", { t, b }))
+    -- going back to the user's own margins: turn their sync switch back on
+    local sync
+    if not rel then sync = old.sync elseif margins then sync = margins.sync end
+    if sync == 1 and t == b then
+        conf.sync_t_b_page_margins = 1
+        self.ui:handleEvent(Event:new("SyncPageTopBottomMargins", true))
+    end
 end
 
 function BookFrames:apply(rel, margins, adjust)
@@ -1880,7 +1917,8 @@ function BookFrames:startPreview(files, index, adjusting, stretching, coloring, 
     else
         local conf = self.ui.rolling and self.ui.document.configurable
         self.before = { frame = self.current, color = self.color, adjust = copy(self.adjust),
-            margins = conf and { h = { unpack(conf.h_page_margins) }, t = conf.t_page_margin, b = conf.b_page_margin },
+            margins = conf and { h = { unpack(conf.h_page_margins) }, t = conf.t_page_margin, b = conf.b_page_margin,
+                sync = conf.sync_t_b_page_margins },
             had_old = self.ui.doc_settings:readSetting("bookframe_old_margins") ~= nil }
         self.before.rotating = self.rotating_insets
     end
@@ -2201,6 +2239,12 @@ function BookFrames:refreshItems()
                 G_reader_settings:flipNilOrTrue("bookframes_refresh_pdf")
                 UIManager:setDirty("all", "full")
             end })
+        table.insert(items, { text = _("Aggressive Mode (Experimental)"),
+            checked_func = function() return G_reader_settings:isTrue("bookframes_aggressive") end,
+            callback = function()
+                G_reader_settings:flipNilOrFalse("bookframes_aggressive")
+                UIManager:setDirty("all", "full")
+            end })
     end
     return items
 end
@@ -2233,7 +2277,7 @@ end
 function BookFrames:aboutItems()
     local items = {}
     for i, text in ipairs({
-        _("Version: ") .. "3.0",
+        _("Version: ") .. dofile(self.path .. "/_meta.lua").version,
         _("Developer: ") .. "Titaniiiic (Mourad El-Nemr)",
         _("Email: ") .. "mourad.wail2@gmail.com",
         _("Support me at: ") .. "https://ko-fi.com/titaniiiic",
@@ -2285,6 +2329,10 @@ function BookFrames:menuItems()
               enabled_func = function() return self.current ~= nil end,
               callback = function() self.adjust, self.color = {}, nil; self:apply(nil) end },
             { text = "\239\134\171 " .. _("Language"), sub_item_table_func = function() return self:languageItems() end },
+            { text = "\239\128\161 " .. _("Update"), keep_menu_open = true,
+              callback = function()
+                  dofile(self.path .. "/update.lua")(self.path, dofile(self.path .. "/_meta.lua").version, _)
+              end },
             { text = " " .. _("About"), sub_item_table = self:aboutItems() },
     }
     return items
