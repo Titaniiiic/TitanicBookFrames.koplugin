@@ -701,7 +701,16 @@ function BookFrames:registerFooterTap()
     } })
 end
 
+function BookFrames:runUpdate(quiet)
+    dofile(self.path .. "/update.lua")(self.path, dofile(self.path .. "/_meta.lua").version, _, quiet)
+end
+
 function BookFrames:onReaderReady()
+    -- a few seconds after opening, so the page shows first
+    self.update_task = function()
+        if self.ui.document then self:runUpdate(true) end
+    end
+    UIManager:scheduleIn(5, self.update_task)
     self:registerFooterTap()
     local ds = self.ui.doc_settings
     local file = self.ui.document.file
@@ -2329,10 +2338,13 @@ function BookFrames:menuItems()
               enabled_func = function() return self.current ~= nil end,
               callback = function() self.adjust, self.color = {}, nil; self:apply(nil) end },
             { text = "\239\134\171 " .. _("Language"), sub_item_table_func = function() return self:languageItems() end },
-            { text = "\239\128\161 " .. _("Update"), keep_menu_open = true,
-              callback = function()
-                  dofile(self.path .. "/update.lua")(self.path, dofile(self.path .. "/_meta.lua").version, _)
-              end },
+            { text = "\239\128\161 " .. _("Update"), sub_item_table = {
+                { text = _("Check for updates"), keep_menu_open = true,
+                  callback = function() self:runUpdate() end },
+                { text = _("Notify me about new versions"),
+                  checked_func = function() return G_reader_settings:nilOrTrue("bookframes_update_check") end,
+                  callback = function() G_reader_settings:flipNilOrTrue("bookframes_update_check") end },
+            } },
             { text = " " .. _("About"), sub_item_table = self:aboutItems() },
     }
     return items
@@ -2343,6 +2355,7 @@ function BookFrames:onTocReset()
 end
 
 function BookFrames:onCloseDocument()
+    if self.update_task then UIManager:unschedule(self.update_task) end
     if self.frame_lock then self.frame_lock.detach(self) end
     if self.check_task then UIManager:unschedule(self.check_task) end
     self:freeFrame()
